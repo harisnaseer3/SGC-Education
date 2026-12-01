@@ -1,6 +1,7 @@
 import {
   ContactMail,
   PersonAdd,
+  AccountCircle,
   EventAvailable,
   Payment,
   Assessment,
@@ -31,6 +32,13 @@ import { PERMISSIONS, ROLE_PERMISSIONS, USER_ROLES } from '../utils/constants';
  * Defines all available modules with their routes, icons, and colors
  */
 export const modules = [
+  {
+    name: 'Student / Parent Portal',
+    icon: AccountCircle,
+    color: '#0ea5e9',
+    route: '/portal',
+    permission: PERMISSIONS.PORTAL.VIEW,
+  },
   { name: 'Inquiry', icon: ContactMail, color: '#667eea', route: null },
   { 
     name: 'Admissions', 

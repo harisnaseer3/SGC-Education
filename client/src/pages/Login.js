@@ -118,8 +118,15 @@ const Login = () => {
           localStorage.setItem('selectedOrganization', JSON.stringify(user.organization));
         }
 
-        // Redirect to dashboard
-        window.location.href = '/dashboard';
+        // Redirect student/parent or portal-only users straight to the Self-Service Portal
+        const perms = user.permissions || [];
+        const hasDashboard = perms.includes('*') || perms.includes('dashboard:view');
+        const hasPortal = perms.includes('portal:view');
+        if (user.role === 'student' || user.role === 'parent' || (!hasDashboard && hasPortal)) {
+          window.location.href = '/portal';
+        } else {
+          window.location.href = '/dashboard';
+        }
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed. Please try again.');

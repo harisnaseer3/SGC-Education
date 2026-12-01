@@ -25,6 +25,7 @@ import {
   Switch,
   FormControlLabel,
   Checkbox,
+  Autocomplete,
 } from '@mui/material';
 import { 
   Save, 
@@ -81,7 +82,10 @@ const UserForm = () => {
     phone: '',
     useCustomPermissions: false,
     customPermissions: [],
+    linkedStudents: [],
   });
+  const [availableStudents, setAvailableStudents] = useState([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
 
   useEffect(() => {
     // Set default institution for non-super admins
@@ -100,6 +104,30 @@ const UserForm = () => {
       fetchUser();
     }
   }, [id]);
+
+  useEffect(() => {
+    const needsStudents = formData.role === 'student' || formData.role === 'parent';
+    if (!needsStudents || !formData.institution) {
+      setAvailableStudents([]);
+      return;
+    }
+    const loadStudents = async () => {
+      try {
+        setLoadingStudents(true);
+        const token = localStorage.getItem('token');
+        const res = await axios.get(
+          `${getApiUrl('admissions')}?institution=${formData.institution}&status=enrolled`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        setAvailableStudents(res.data?.data || []);
+      } catch (err) {
+        setAvailableStudents([]);
+      } finally {
+        setLoadingStudents(false);
+      }
+    };
+    loadStudents();
+  }, [formData.role, formData.institution]);
 
   const fetchInstitutions = async () => {
     try {
@@ -160,6 +188,9 @@ const UserForm = () => {
         phone: userData.phone || '',
         useCustomPermissions: Boolean(userData.useCustomPermissions),
         customPermissions: Array.isArray(userData.customPermissions) ? userData.customPermissions : [],
+        linkedStudents: Array.isArray(userData.linkedStudents)
+          ? userData.linkedStudents.map(s => s._id || s)
+          : [],
       });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch user');
@@ -318,6 +349,10 @@ const UserForm = () => {
         delete submitData.organization;
       }
 
+      if (submitData.role !== 'student' && submitData.role !== 'parent') {
+        delete submitData.linkedStudents;
+      }
+
       delete submitData.department;
 
       if (isEditMode) {
@@ -367,6 +402,7 @@ const UserForm = () => {
       case 'finance_manager': return 'secondary';
       case 'teacher': return 'info';
       case 'student': return 'success';
+      case 'parent': return 'secondary';
       default: return 'default';
     }
   };
@@ -380,6 +416,7 @@ const UserForm = () => {
       case 'finance_manager': return 'Finance Manager';
       case 'teacher': return 'Teacher';
       case 'student': return 'Student';
+      case 'parent': return 'Parent / Guardian';
       default: return role ? role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '';
     }
   };
@@ -570,7 +607,10 @@ const UserForm = () => {
                           </InputAdornment>
                         }
                       >
-                        {roles.map((role) => {
+                        {(roles.length > 0
+                          ? roles
+                          : Object.keys(ROLE_PERMISSIONS).map(r => ({ _id: r, name: r, isSystemRole: true }))
+                        ).map((role) => {
                           const isSuperAdminRole = role.name === 'super_admin';
                           if (isSuperAdminRole && !isSuperAdmin) return null;
                           
@@ -724,6 +764,37 @@ const UserForm = () => {
                         {getRoleLabel(formData.role)} has access to all campuses under the selected organization
                       </Typography>
                     )}
+                    {(formData.role === 'student' || formData.role === 'parent') && (
+                      <Box sx={{ mt: 2.5 }}>
+                        <Autocomplete
+                          multiple
+                          loading={loadingStudents}
+                          options={availableStudents}
+                          value={availableStudents.filter(s => (formData.linkedStudents || []).includes(s._id))}
+                          onChange={(_, selected) => {
+                            setFormData(prev => ({
+                              ...prev,
+                              linkedStudents: selected.map(s => s._id),
+                            }));
+                          }}
+                          getOptionLabel={(opt) => {
+                            const name = opt.personalDetails?.name || opt.personalInfo?.name || 'Unnamed';
+                            const cls = opt.class?.name || '';
+                            const roll = opt.rollNumber ? `Roll #${opt.rollNumber}` : '';
+                            return [name, cls, roll].filter(Boolean).join(' • ');
+                          }}
+                          isOptionEqualToValue={(opt, val) => opt._id === val._id}
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              label="Link Student Record(s) for Portal Access (Optional)"
+                              placeholder="Search by student name or roll #..."
+                              helperText="Explicitly link student(s) (or siblings for a parent account). If left empty, the portal also auto-matches by email/phone."
+                            />
+                          )}
+                        />
+                      </Box>
+                    )}
                   </Grid>
                 </Grid>
               </CardContent>
@@ -839,8 +910,8 @@ const UserForm = () => {
             </Card>
           </Grid>
 
-          {/* Granular User Permissions Override Card */}
-          {formData.role !== 'super_admin' && (
+          {/* Granular User Permissions Override Card (Edit User only) */}
+          {isEditMode && formData.role !== 'super_admin' && (
             <Grid item xs={12}>
               <Card
                 elevation={0}

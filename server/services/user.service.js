@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const { ApiError } = require('../middleware/error.middleware');
 
@@ -12,7 +13,15 @@ class UserService {
     const user = await User.findById(userId)
       .select('-password')
       .populate('institution', 'name type')
-      .populate('organization', 'name code');
+      .populate('organization', 'name code')
+      .populate({
+        path: 'linkedStudents',
+        select: 'personalDetails.name rollNumber enrollmentNumber class section status',
+        populate: [
+          { path: 'class', select: 'name' },
+          { path: 'section', select: 'name' }
+        ]
+      });
 
     if (!user) {
       throw new ApiError(404, 'User not found');
@@ -164,7 +173,8 @@ class UserService {
       dateOfBirth,
       gender,
       useCustomPermissions,
-      customPermissions
+      customPermissions,
+      linkedStudents
     } = userData;
 
     // Check if user exists
@@ -195,6 +205,11 @@ class UserService {
       }
     }
 
+    const sanitizedLinkedStudents =
+      (role === 'student' || role === 'parent') && Array.isArray(linkedStudents)
+        ? [...new Set(linkedStudents.map(s => (s?._id || s)).filter(id => mongoose.Types.ObjectId.isValid(id)))]
+        : [];
+
     // Create user
     const user = await User.create({
       name,
@@ -208,7 +223,8 @@ class UserService {
       dateOfBirth,
       gender,
       useCustomPermissions: enableCustom,
-      customPermissions: enableCustom ? sanitizedCustomPermissions : []
+      customPermissions: enableCustom ? sanitizedCustomPermissions : [],
+      linkedStudents: sanitizedLinkedStudents
     });
 
     const populatedUser = await User.findById(user._id)
@@ -268,6 +284,18 @@ class UserService {
       }
       delete updateData.useCustomPermissions;
       delete updateData.customPermissions;
+    }
+
+    // Handle linkedStudents for student / parent portal users
+    if (updateData.linkedStudents !== undefined) {
+      const targetRole = updateData.role || user.role;
+      user.linkedStudents =
+        (targetRole === 'student' || targetRole === 'parent') && Array.isArray(updateData.linkedStudents)
+          ? [...new Set(updateData.linkedStudents.map(s => (s?._id || s)).filter(id => mongoose.Types.ObjectId.isValid(id)))]
+          : [];
+      delete updateData.linkedStudents;
+    } else if (updateData.role && updateData.role !== 'student' && updateData.role !== 'parent') {
+      user.linkedStudents = [];
     }
 
     // If changing to a role that doesn't use institution, unset it

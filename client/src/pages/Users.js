@@ -296,6 +296,8 @@ const Users = () => {
         return 'info';
       case 'student':
         return 'success';
+      case 'parent':
+        return 'secondary';
       default:
         return 'default';
     }
@@ -317,6 +319,8 @@ const Users = () => {
         return 'Teacher';
       case 'student':
         return 'Student';
+      case 'parent':
+        return 'Parent / Guardian';
       default:
         return role ? role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '';
     }

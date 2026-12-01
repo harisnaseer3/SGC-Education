@@ -31,6 +31,7 @@ const subjectRoutes = require('./subject.routes');
 const teacherAllocationRoutes = require('./teacherAllocation.routes');
 const timetableRoutes = require('./timetable.routes');
 const examinationRoutes = require('./examination.routes');
+const portalRoutes = require('./portal.routes');
 
 /**
  * API v1 Routes
@@ -66,6 +67,7 @@ router.use('/subjects', subjectRoutes);
 router.use('/teacher-allocations', teacherAllocationRoutes);
 router.use('/timetable', timetableRoutes);
 router.use('/examinations', examinationRoutes);
+router.use('/portal', portalRoutes);
 
 // Health check
 router.get('/health', (req, res) => {

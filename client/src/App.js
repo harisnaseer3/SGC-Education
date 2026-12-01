@@ -40,6 +40,7 @@ import Timetable from './pages/Timetable';
 import ExamsManagement from './pages/ExamsManagement';
 import BulkMarksEntry from './pages/BulkMarksEntry';
 import ReportCards from './pages/ReportCards';
+import StudentPortal from './pages/StudentPortal';
 import usePermissions from './hooks/usePermissions';
 import { PERMISSIONS } from './utils/constants';
 
@@ -94,6 +95,7 @@ const ProtectedRoute = ({ children, title, permission, fallbackPermissions = [] 
     const path = location.pathname;
     const titleMap = {
       '/dashboard': 'Dashboard',
+      '/portal': 'Student / Parent Portal',
       '/profile': 'Profile',
       '/organizations': 'Organizations',
       '/organizations/new': 'Create Organization',
@@ -153,8 +155,11 @@ const ProtectedRoute = ({ children, title, permission, fallbackPermissions = [] 
 
   // Check for granular permission
   if (permission && !hasGranularPermission(permission, fallbackPermissions)) {
-    // If user lacks permission for dashboard itself, redirect to profile to prevent loop
+    // If user lacks permission for dashboard itself, redirect to portal or profile to prevent loop
     if (!hasPermission(PERMISSIONS.DASHBOARD.VIEW)) {
+      if (hasPermission(PERMISSIONS.PORTAL.VIEW)) {
+        return <Navigate to="/portal" />;
+      }
       return <Navigate to="/profile" />;
     }
     return <Navigate to="/dashboard" />; // Redirect to dashboard if unauthorized
@@ -586,6 +591,14 @@ function App() {
                 fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
               >
                 <ReportCards />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/portal"
+            element={
+              <ProtectedRoute permission={PERMISSIONS.PORTAL.VIEW}>
+                <StudentPortal />
               </ProtectedRoute>
             }
           />

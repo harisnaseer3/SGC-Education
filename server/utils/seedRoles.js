@@ -23,6 +23,10 @@ const seedRoles = async () => {
           description = 'Organization admin with access to all campuses under the organization';
         } else if (roleName === 'admission_officer') {
           description = 'Admission officer with campus admission management access';
+        } else if (roleName === 'parent') {
+          description = 'Parent / Guardian with self-service access to linked children';
+        } else if (roleName === 'student') {
+          description = 'Student with self-service portal access';
         }
 
         await Role.create({
@@ -31,6 +35,16 @@ const seedRoles = async () => {
           isSystemRole: true,
           description
         });
+      } else if (
+        roleName === 'student' &&
+        existingRole.isSystemRole &&
+        existingRole.permissions.includes('fee:view') &&
+        !existingRole.permissions.some((p) => p.startsWith('portal:'))
+      ) {
+        // One-time safe migration from legacy student permissions to Student/Parent Portal permissions
+        existingRole.permissions = permissions;
+        existingRole.description = 'Student with self-service portal access';
+        await existingRole.save();
       }
     }
     

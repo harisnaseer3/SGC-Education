@@ -197,6 +197,7 @@ const RoleManagement = () => {
     TEACHER_ALLOCATION: { icon: <SupervisorAccount sx={{ fontSize: 18 }} />, color: '#8b5cf6', label: 'Teacher Allocation' },
     TIMETABLE: { icon: <Schedule sx={{ fontSize: 18 }} />, color: '#10b981', label: 'Class Timetable' },
     EXAMINATIONS: { icon: <Assessment sx={{ fontSize: 18 }} />, color: '#e11d48', label: 'Examinations & DMCs' },
+    PORTAL: { icon: <School sx={{ fontSize: 18 }} />, color: '#0ea5e9', label: 'Student / Parent Portal' },
   };
 
   const handleGroupToggle = (groupPerms) => {

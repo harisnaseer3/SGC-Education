@@ -22,7 +22,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'organization_admin', 'admission_officer', 'finance_manager', 'teacher', 'staff', 'student'],
+    enum: ['super_admin', 'admin', 'organization_admin', 'admission_officer', 'finance_manager', 'teacher', 'staff', 'student', 'parent'],
     required: true
   },
   institution: {
@@ -69,6 +69,10 @@ const userSchema = new mongoose.Schema({
   customPermissions: [{
     type: String,
     trim: true
+  }],
+  linkedStudents: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Student'
   }],
   createdAt: {
     type: Date,
