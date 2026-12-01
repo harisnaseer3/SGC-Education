@@ -57,8 +57,10 @@ import { PERMISSIONS } from '../utils/constants';
 const Dashboard = () => {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const navigate = useNavigate();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, hasGranularPermission } = usePermissions();
   const canViewStats = hasPermission(PERMISSIONS.DASHBOARD.STATS);
+  const canViewAdmissions = hasGranularPermission(PERMISSIONS.ADMISSIONS.VIEW);
+  const canViewFees = hasGranularPermission(PERMISSIONS.FEES.VIEW);
   const [anchorEl, setAnchorEl] = useState(null);
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,10 +91,10 @@ const Dashboard = () => {
   useEffect(() => {
     if (canViewStats) {
       fetchDashboardStats();
+      fetchClasses();
     } else {
       setLoading(false);
     }
-    fetchClasses();
 
     // Load selected institution
     const institutionData = localStorage.getItem('selectedInstitution');
@@ -424,6 +426,107 @@ const Dashboard = () => {
   };
   const voucherChartData = getVoucherChartData();
 
+  const academicSetupButtons = [
+    {
+      label: '➕ New Admission',
+      path: '/admissions/new',
+      color: '#10b981',
+      hoverColor: '#059669',
+      visible: hasGranularPermission(PERMISSIONS.ADMISSIONS.CREATE),
+    },
+    {
+      label: '📚 Manage Classes',
+      path: '/classes',
+      color: '#667eea',
+      hoverColor: '#5568d3',
+      visible: hasGranularPermission(PERMISSIONS.ACADEMIC.MANAGE),
+    },
+    {
+      label: '📑 Manage Sections',
+      path: '/sections',
+      color: '#764ba2',
+      hoverColor: '#653a8b',
+      visible: hasGranularPermission(PERMISSIONS.ACADEMIC.MANAGE),
+    },
+    {
+      label: '👥 Manage Groups',
+      path: '/groups',
+      color: '#f093fb',
+      hoverColor: '#d97ee4',
+      visible: hasGranularPermission(PERMISSIONS.ACADEMIC.MANAGE),
+    },
+  ].filter(btn => btn.visible);
+
+  const examLandingPath = hasGranularPermission(PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS, [PERMISSIONS.ACADEMIC.MANAGE])
+    ? '/examinations/report-cards'
+    : hasGranularPermission(PERMISSIONS.EXAMINATIONS.ENTER_MARKS, [PERMISSIONS.ACADEMIC.MANAGE])
+    ? '/examinations/marks-entry'
+    : hasGranularPermission([PERMISSIONS.EXAMINATIONS.VIEW_EXAMS, PERMISSIONS.EXAMINATIONS.MANAGE_EXAMS, PERMISSIONS.EXAMINATIONS.MANAGE_GRADES], [PERMISSIONS.ACADEMIC.MANAGE])
+    ? '/examinations'
+    : '/student-promotion';
+
+  const quickActions = [
+    {
+      label: 'Register Student',
+      icon: <PersonAdd />,
+      color: '#667eea',
+      path: '/admissions/new',
+      visible: hasGranularPermission(PERMISSIONS.ADMISSIONS.CREATE),
+    },
+    {
+      label: 'Generate Voucher',
+      icon: <Receipt />,
+      color: '#8b5cf6',
+      path: '/fee-management?tab=voucher-generation',
+      visible: hasGranularPermission(PERMISSIONS.FEES.MANAGE),
+    },
+    {
+      label: 'Collect Fee',
+      icon: <Payment />,
+      color: '#10b981',
+      path: '/fee-management?tab=fee-deposit',
+      visible: hasGranularPermission(PERMISSIONS.FEES.MANAGE),
+    },
+    {
+      label: 'Add Event',
+      icon: <Event />,
+      color: '#f093fb',
+      path: '/calendar',
+      visible: hasGranularPermission(PERMISSIONS.ACADEMIC.VIEW),
+    },
+    {
+      label: 'Manage Users',
+      icon: <People />,
+      color: '#4facfe',
+      path: '/users',
+      visible: hasGranularPermission(PERMISSIONS.USERS.VIEW),
+    },
+    {
+      label: 'Manage Classes',
+      icon: <School />,
+      color: '#8b5cf6',
+      path: '/classes',
+      visible: hasGranularPermission(PERMISSIONS.ACADEMIC.MANAGE),
+    },
+    {
+      label: 'Examinations',
+      icon: <Assessment />,
+      color: '#f59e0b',
+      path: examLandingPath,
+      visible: hasGranularPermission(
+        [
+          PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS,
+          PERMISSIONS.EXAMINATIONS.VIEW_EXAMS,
+          PERMISSIONS.EXAMINATIONS.MANAGE_EXAMS,
+          PERMISSIONS.EXAMINATIONS.ENTER_MARKS,
+          PERMISSIONS.EXAMINATIONS.MANAGE_GRADES,
+          PERMISSIONS.EXAMINATIONS.PROMOTE_STUDENTS,
+        ],
+        [PERMISSIONS.ACADEMIC.MANAGE]
+      ),
+    },
+  ].filter(action => action.visible);
+
   if (loading && canViewStats) {
     return (
       <Box sx={{ minHeight: '60vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
@@ -509,125 +612,73 @@ const Dashboard = () => {
           )}
 
           {/* Academic Setup Bar */}
-          <Paper 
-            elevation={0}
-            sx={{ 
-              p: 2, 
-              mb: 3, 
-              borderRadius: 3,
-              background: 'linear-gradient(135deg, #667eea15 0%, #764ba205 100%)', 
-              border: '1px solid #667eea30',
-              boxShadow: '0 4px 12px rgba(102, 126, 234, 0.05)'
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#2c3e50' }}>
-                Academic Setup
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => navigate('/admissions/new')}
-                  sx={{
-                    borderColor: '#10b981',
-                    color: '#10b981',
-                    fontWeight: 600,
-                    borderRadius: 2,
-                    px: 2,
-                    py: 0.75,
-                    '&:hover': {
-                      borderColor: '#059669',
-                      bgcolor: '#10b98115',
-                    },
-                  }}
-                >
-                  ➕ New Admission
-                </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => navigate('/classes')}
-                  sx={{
-                    borderColor: '#667eea',
-                    color: '#667eea',
-                    fontWeight: 600,
-                    borderRadius: 2,
-                    px: 2,
-                    py: 0.75,
-                    '&:hover': {
-                      borderColor: '#5568d3',
-                      bgcolor: '#667eea15',
-                    },
-                  }}
-                >
-                  📚 Manage Classes
-                </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => navigate('/sections')}
-                  sx={{
-                    borderColor: '#764ba2',
-                    color: '#764ba2',
-                    fontWeight: 600,
-                    borderRadius: 2,
-                    px: 2,
-                    py: 0.75,
-                    '&:hover': {
-                      borderColor: '#653a8b',
-                      bgcolor: '#764ba215',
-                    },
-                  }}
-                >
-                  📑 Manage Sections
-                </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => navigate('/groups')}
-                  sx={{
-                    borderColor: '#f093fb',
-                    color: '#f093fb',
-                    fontWeight: 600,
-                    borderRadius: 2,
-                    px: 2,
-                    py: 0.75,
-                    '&:hover': {
-                      borderColor: '#d97ee4',
-                      bgcolor: '#f093fb15',
-                    },
-                  }}
-                >
-                  👥 Manage Groups
-                </Button>
-                {user.role === 'super_admin' && (
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={() => navigate('/finance-dashboard')}
-                    startIcon={<AccountBalance sx={{ fontSize: 16 }} />}
-                    sx={{
-                      borderColor: '#10b981',
-                      color: '#059669',
-                      fontWeight: 700,
-                      borderRadius: 2,
-                      px: 2,
-                      py: 0.75,
-                      textTransform: 'none',
-                      bgcolor: '#10b9810a',
-                      '&:hover': {
-                        borderColor: '#059669',
-                        bgcolor: '#10b98118',
-                      },
-                    }}
-                  >
-                    Finance Dashboard
-                  </Button>
-                )}
+          {(academicSetupButtons.length > 0 || user.role === 'super_admin') && (
+            <Paper 
+              elevation={0}
+              sx={{ 
+                p: 2, 
+                mb: 3, 
+                borderRadius: 3,
+                background: 'linear-gradient(135deg, #667eea15 0%, #764ba205 100%)', 
+                border: '1px solid #667eea30',
+                boxShadow: '0 4px 12px rgba(102, 126, 234, 0.05)'
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#2c3e50' }}>
+                  Academic Setup
+                </Typography>
+                <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                  {academicSetupButtons.map((btn) => (
+                    <Button
+                      key={btn.path}
+                      variant="outlined"
+                      size="small"
+                      onClick={() => navigate(btn.path)}
+                      sx={{
+                        borderColor: btn.color,
+                        color: btn.color,
+                        fontWeight: 600,
+                        borderRadius: 2,
+                        px: 2,
+                        py: 0.75,
+                        '&:hover': {
+                          borderColor: btn.hoverColor,
+                          bgcolor: `${btn.color}15`,
+                        },
+                      }}
+                    >
+                      {btn.label}
+                    </Button>
+                  ))}
+                  {user.role === 'super_admin' && (
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={() => navigate('/finance-dashboard')}
+                      startIcon={<AccountBalance sx={{ fontSize: 16 }} />}
+                      sx={{
+                        borderColor: '#10b981',
+                        color: '#059669',
+                        fontWeight: 700,
+                        borderRadius: 2,
+                        px: 2,
+                        py: 0.75,
+                        textTransform: 'none',
+                        bgcolor: '#10b9810a',
+                        '&:hover': {
+                          borderColor: '#059669',
+                          bgcolor: '#10b98118',
+                        },
+                      }}
+                    >
+                      Finance Dashboard
+                    </Button>
+                  )}
+                </Box>
               </Box>
-            </Box>
-          </Paper>
+            </Paper>
+          )}
 
           {/* Mode banner if user has view only access */}
           {!canViewStats && (
@@ -695,7 +746,7 @@ const Dashboard = () => {
                     path: '/admissions/register?status=struck_off'
                   }
                 ].map((stat, i) => (
-                  <StatCard key={i} compact {...stat} onClick={() => stat.path && navigate(stat.path)} />
+                  <StatCard key={i} compact {...stat} onClick={canViewAdmissions && stat.path ? () => navigate(stat.path) : undefined} />
                 ))}
               </Box>
 
@@ -841,7 +892,7 @@ const Dashboard = () => {
                       })()}`
                     }
                   ].map((stat, i) => (
-                    <StatCard key={`fin-${i}`} compact {...stat} onClick={() => stat.path && navigate(stat.path)} />
+                    <StatCard key={`fin-${i}`} compact {...stat} onClick={canViewFees && stat.path ? () => navigate(stat.path) : undefined} />
                   ))}
                   </Box>
 
@@ -917,7 +968,7 @@ const Dashboard = () => {
                       })()}`
                     }
                   ].map((stat, i) => (
-                    <StatCard key={`vouch-${i}`} compact {...stat} onClick={() => stat.path && navigate(stat.path)} />
+                    <StatCard key={`vouch-${i}`} compact {...stat} onClick={canViewFees && stat.path ? () => navigate(stat.path) : undefined} />
                   ))}
                   </Box>
 
@@ -980,6 +1031,7 @@ const Dashboard = () => {
           )}
 
           {/* Row 4: Quick Actions (Full-Width Responsive Grid) */}
+          {quickActions.length > 0 && (
               <Box sx={{ mb: 4, width: '100%' }}>
                 <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #edf2f7', pb: 3, width: '100%', boxSizing: 'border-box' }}>
                   <Typography variant="subtitle1" fontWeight="800" sx={{ mb: 3 }}>Quick Actions</Typography>
@@ -989,15 +1041,7 @@ const Dashboard = () => {
                     gap: 2,
                     width: '100%'
                   }}>
-                    {[
-                      { label: 'Register Student', icon: <PersonAdd />, color: '#667eea', path: '/admissions/new' },
-                      { label: 'Generate Voucher', icon: <Receipt />, color: '#8b5cf6', path: '/fee-management?tab=voucher-generation' },
-                      { label: 'Collect Fee', icon: <Payment />, color: '#10b981', path: '/fee-management?tab=fee-deposit' },
-                      { label: 'Add Event', icon: <Event />, color: '#f093fb', path: '/calendar' },
-                      { label: 'Manage Users', icon: <People />, color: '#4facfe', path: '/users' },
-                      { label: 'Manage Classes', icon: <School />, color: '#8b5cf6', path: '/classes' },
-                      { label: 'View Results', icon: <Assessment />, color: '#f59e0b', path: '/results' }
-                    ].map((action, i) => (
+                    {quickActions.map((action, i) => (
                       <Button
                         key={i}
                         fullWidth
@@ -1031,6 +1075,7 @@ const Dashboard = () => {
                   </Box>
                 </Paper>
               </Box>
+          )}
 
           {/* Row 6: Comprehensive Analytics Charts */}
           {canViewStats && (

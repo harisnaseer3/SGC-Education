@@ -42,10 +42,26 @@ export const usePermissions = () => {
     return permissions.some(perm => userPermissions.includes(perm));
   };
 
+  /**
+   * Check granular permission with optional legacy fallback ONLY when
+   * per-user custom permissions are NOT enabled on this user.
+   */
+  const hasGranularPermission = (permission, legacyFallbacks = []) => {
+    if (userPermissions.includes('*')) return true;
+    const reqList = Array.isArray(permission) ? permission : [permission];
+    if (reqList.some(perm => userPermissions.includes(perm))) return true;
+    if (!user.useCustomPermissions && Array.isArray(legacyFallbacks)) {
+      return legacyFallbacks.some(perm => userPermissions.includes(perm));
+    }
+    return false;
+  };
+
   return {
     hasPermission,
     hasAllPermissions,
     hasAnyPermission,
+    hasGranularPermission,
+    useCustomPermissions: Boolean(user.useCustomPermissions),
     userRole,
     userPermissions
   };

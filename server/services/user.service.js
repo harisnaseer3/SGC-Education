@@ -152,7 +152,20 @@ class UserService {
    * Create user (by admin)
    */
   async createUser(userData, createdBy) {
-    const { name, email, password, role, institution, organization, phone, address, dateOfBirth, gender } = userData;
+    const {
+      name,
+      email,
+      password,
+      role,
+      institution,
+      organization,
+      phone,
+      address,
+      dateOfBirth,
+      gender,
+      useCustomPermissions,
+      customPermissions
+    } = userData;
 
     // Check if user exists
     const existingUser = await User.findOne({ email });
@@ -172,6 +185,16 @@ class UserService {
       }
     }
 
+    // Sanitize custom permissions (prevent non-super-admins from granting wildcard or system:manage)
+    let sanitizedCustomPermissions = [];
+    const enableCustom = Boolean(useCustomPermissions);
+    if (enableCustom && Array.isArray(customPermissions)) {
+      sanitizedCustomPermissions = [...new Set(customPermissions.map(p => String(p).trim()).filter(Boolean))];
+      if (createdBy.role !== 'super_admin') {
+        sanitizedCustomPermissions = sanitizedCustomPermissions.filter(p => p !== '*' && p !== 'system:manage');
+      }
+    }
+
     // Create user
     const user = await User.create({
       name,
@@ -183,7 +206,9 @@ class UserService {
       phone,
       address,
       dateOfBirth,
-      gender
+      gender,
+      useCustomPermissions: enableCustom,
+      customPermissions: enableCustom ? sanitizedCustomPermissions : []
     });
 
     const populatedUser = await User.findById(user._id)
@@ -226,6 +251,23 @@ class UserService {
     if (updateData.password) {
       user.password = updateData.password;
       delete updateData.password; // Remove from updateData to avoid double assignment
+    }
+
+    // Handle per-user granular custom permissions
+    if (updateData.useCustomPermissions !== undefined) {
+      const enableCustom = Boolean(updateData.useCustomPermissions);
+      user.useCustomPermissions = enableCustom;
+      if (enableCustom && Array.isArray(updateData.customPermissions)) {
+        let sanitized = [...new Set(updateData.customPermissions.map(p => String(p).trim()).filter(Boolean))];
+        if (currentUser.role !== 'super_admin') {
+          sanitized = sanitized.filter(p => p !== '*' && p !== 'system:manage');
+        }
+        user.customPermissions = sanitized;
+      } else if (!enableCustom) {
+        user.customPermissions = [];
+      }
+      delete updateData.useCustomPermissions;
+      delete updateData.customPermissions;
     }
 
     // If changing to a role that doesn't use institution, unset it

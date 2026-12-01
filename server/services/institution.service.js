@@ -196,7 +196,9 @@ class InstitutionService {
     const FeePayment = require('../models/FeePayment');
     const FeeVoucher = require('../models/FeeVoucher');
     const SuspenseEntry = require('../models/SuspenseEntry');
-    const Result = require('../models/Result');
+    const Exam = require('../models/Exam');
+    const ExamMark = require('../models/ExamMark');
+    const Attendance = require('../models/Attendance');
     const StudentFee = require('../models/StudentFee');
     const Student = require('../models/Student');
 
@@ -218,8 +220,10 @@ class InstitutionService {
       StudentFee.deleteMany({ institution: institutionId }),
       SuspenseEntry.deleteMany({ institution_id: institutionId }),
       
-      // Delete results
-      Result.deleteMany({ institution_id: institutionId }),
+      // Delete examinations & attendance
+      Exam.deleteMany({ institution: institutionId }),
+      ExamMark.deleteMany({ institution: institutionId }),
+      Attendance.deleteMany({ institution: institutionId }),
       
       // Delete users belonging to this institution
       User.deleteMany({ institution: institutionId }),

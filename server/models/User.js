@@ -62,6 +62,14 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  useCustomPermissions: {
+    type: Boolean,
+    default: false
+  },
+  customPermissions: [{
+    type: String,
+    trim: true
+  }],
   createdAt: {
     type: Date,
     default: Date.now

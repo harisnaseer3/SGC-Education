@@ -37,6 +37,19 @@ const authorize = (...allowedRoles) => {
 };
 
 /**
+ * Resolve effective permissions for a user:
+ * - If per-user customPermissions are enabled on the User document, use those strictly.
+ * - Otherwise, fall back to the Role document in DB (or static ROLE_PERMISSIONS).
+ */
+const resolveEffectivePermissions = async (user) => {
+  if (user.useCustomPermissions && Array.isArray(user.customPermissions)) {
+    return user.customPermissions;
+  }
+  const roleDoc = await Role.findOne({ name: user.role, isActive: true });
+  return roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[user.role] || []);
+};
+
+/**
  * Check if user has required permission(s)
  * @param {string|string[]} requiredPermissions - Single permission or array of permissions
  */
@@ -50,11 +63,7 @@ const hasPermission = (...requiredPermissions) => {
     }
 
     try {
-      // Find role in database for dynamic permissions
-      const roleDoc = await Role.findOne({ name: req.user.role, isActive: true });
-      
-      // Fallback to static permissions if role not found in DB (e.g. during transition)
-      const userPermissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[req.user.role] || []);
+      const userPermissions = await resolveEffectivePermissions(req.user);
 
       // Super Admin has all permissions ('*')
       if (userPermissions.includes('*')) {
@@ -74,7 +83,9 @@ const hasPermission = (...requiredPermissions) => {
     } catch (err) {
       console.error('RBAC Middleware Error:', err);
       // Fallback to static permissions on DB error to prevent lockout
-      const userPermissions = ROLE_PERMISSIONS[req.user.role] || [];
+      const userPermissions = (req.user.useCustomPermissions && Array.isArray(req.user.customPermissions))
+        ? req.user.customPermissions
+        : (ROLE_PERMISSIONS[req.user.role] || []);
       if (userPermissions.includes('*') || requiredPermissions.every(perm => userPermissions.includes(perm))) {
         return next();
       }
@@ -101,11 +112,7 @@ const hasAnyPermission = (...requiredPermissions) => {
     }
 
     try {
-      // Find role in database for dynamic permissions
-      const roleDoc = await Role.findOne({ name: req.user.role, isActive: true });
-      
-      // Fallback to static permissions if role not found in DB (e.g. during transition)
-      const userPermissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[req.user.role] || []);
+      const userPermissions = await resolveEffectivePermissions(req.user);
 
       // Super Admin has all permissions ('*')
       if (userPermissions.includes('*')) {
@@ -125,12 +132,72 @@ const hasAnyPermission = (...requiredPermissions) => {
     } catch (err) {
       console.error('RBAC Middleware Error (hasAnyPermission):', err);
       // Fallback to static permissions on DB error to prevent lockout
-      const userPermissions = ROLE_PERMISSIONS[req.user.role] || [];
+      const userPermissions = (req.user.useCustomPermissions && Array.isArray(req.user.customPermissions))
+        ? req.user.customPermissions
+        : (ROLE_PERMISSIONS[req.user.role] || []);
       if (userPermissions.includes('*') || requiredPermissions.some(perm => userPermissions.includes(perm))) {
         return next();
       }
       
       res.status(500).json({
+        success: false,
+        message: 'Error verifying permissions.'
+      });
+    }
+  };
+};
+
+/**
+ * Granular permission check with optional legacy fallback ONLY when the user
+ * does not have per-user customPermissions enabled (so custom-permission users
+ * get strict page/action isolation while existing live roles never break).
+ */
+const hasGranularPermission = (requiredPermissions, legacyFallbackPermissions = []) => {
+  const requiredList = Array.isArray(requiredPermissions) ? requiredPermissions : [requiredPermissions];
+  const fallbackList = Array.isArray(legacyFallbackPermissions) ? legacyFallbackPermissions : [legacyFallbackPermissions];
+
+  return async (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.'
+      });
+    }
+
+    try {
+      const userPermissions = await resolveEffectivePermissions(req.user);
+
+      if (userPermissions.includes('*')) {
+        return next();
+      }
+
+      if (requiredList.some(perm => userPermissions.includes(perm))) {
+        return next();
+      }
+
+      if (!req.user.useCustomPermissions && fallbackList.some(perm => userPermissions.includes(perm))) {
+        return next();
+      }
+
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You do not have the required permissions for this action.'
+      });
+    } catch (err) {
+      console.error('RBAC Middleware Error (hasGranularPermission):', err);
+      const userPermissions = (req.user.useCustomPermissions && Array.isArray(req.user.customPermissions))
+        ? req.user.customPermissions
+        : (ROLE_PERMISSIONS[req.user.role] || []);
+
+      if (
+        userPermissions.includes('*') ||
+        requiredList.some(perm => userPermissions.includes(perm)) ||
+        (!req.user.useCustomPermissions && fallbackList.some(perm => userPermissions.includes(perm)))
+      ) {
+        return next();
+      }
+
+      return res.status(500).json({
         success: false,
         message: 'Error verifying permissions.'
       });
@@ -233,6 +300,7 @@ module.exports = {
   authorize,
   hasPermission,
   hasAnyPermission,
+  hasGranularPermission,
   isSuperAdmin,
   isAdmin,
   checkInstitutionAccess,

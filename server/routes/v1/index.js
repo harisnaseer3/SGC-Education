@@ -21,12 +21,16 @@ const messageRoutes = require('./message.routes');
 const performanceRoutes = require('./performance.routes');
 const studentPromotionRoutes = require('./studentPromotion.routes');
 const organizationRoutes = require('./organization.routes');
-const resultRoutes = require('./result.routes');
 const backupRoutes = require('./backup.routes');
 const roleRoutes = require('./role.routes');
 const bankAccountRoutes = require('./bankAccount.routes');
 const erpRoutes = require('./erpIntegration.routes');
 const developerRoutes = require('./developer.routes');
+const attendanceRoutes = require('./attendance.routes');
+const subjectRoutes = require('./subject.routes');
+const teacherAllocationRoutes = require('./teacherAllocation.routes');
+const timetableRoutes = require('./timetable.routes');
+const examinationRoutes = require('./examination.routes');
 
 /**
  * API v1 Routes
@@ -52,12 +56,16 @@ router.use('/messages', messageRoutes);
 router.use('/performance', performanceRoutes);
 router.use('/student-promotions', studentPromotionRoutes);
 router.use('/organizations', organizationRoutes);
-router.use('/results', resultRoutes);
 router.use('/backups', backupRoutes);
 router.use('/roles', roleRoutes);
 router.use('/bank-accounts', bankAccountRoutes);
 router.use('/erp', erpRoutes);
 router.use('/developer', developerRoutes);
+router.use('/attendance', attendanceRoutes);
+router.use('/subjects', subjectRoutes);
+router.use('/teacher-allocations', teacherAllocationRoutes);
+router.use('/timetable', timetableRoutes);
+router.use('/examinations', examinationRoutes);
 
 // Health check
 router.get('/health', (req, res) => {

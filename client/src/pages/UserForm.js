@@ -22,6 +22,9 @@ import {
   Stepper,
   Step,
   StepLabel,
+  Switch,
+  FormControlLabel,
+  Checkbox,
 } from '@mui/material';
 import { 
   Save, 
@@ -35,11 +38,16 @@ import {
   Phone,
   Email,
   Badge,
-  Security
+  Security,
+  Search,
+  SelectAll,
+  Deselect,
+  Restore,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { getApiUrl } from '../config/api';
+import { PERMISSIONS, ROLE_PERMISSIONS } from '../utils/constants';
 
 const UserForm = () => {
   const navigate = useNavigate();
@@ -60,6 +68,8 @@ const UserForm = () => {
   const [roles, setRoles] = useState([]); // Dynamic roles state
   const [organizations, setOrganizations] = useState([]);
 
+  const [permissionSearch, setPermissionSearch] = useState('');
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -69,6 +79,8 @@ const UserForm = () => {
     institution: '',
     organization: '',
     phone: '',
+    useCustomPermissions: false,
+    customPermissions: [],
   });
 
   useEffect(() => {
@@ -146,6 +158,8 @@ const UserForm = () => {
         institution: userData.institution?._id || userData.institution || '',
         organization: userData.organization?._id || userData.organization || '',
         phone: userData.phone || '',
+        useCustomPermissions: Boolean(userData.useCustomPermissions),
+        customPermissions: Array.isArray(userData.customPermissions) ? userData.customPermissions : [],
       });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch user');
@@ -160,6 +174,70 @@ const UserForm = () => {
       ...formData,
       [name]: value
     });
+  };
+
+  const getDefaultPermissionsForRole = (roleName) => {
+    const roleObj = roles.find(r => r.name === roleName);
+    const perms = roleObj?.permissions || ROLE_PERMISSIONS[roleName] || [];
+    return perms.filter(p => p !== '*');
+  };
+
+  const handleToggleCustomPermissions = (checked) => {
+    setFormData(prev => {
+      const nextPerms = checked && (!prev.customPermissions || prev.customPermissions.length === 0)
+        ? getDefaultPermissionsForRole(prev.role)
+        : prev.customPermissions;
+      return {
+        ...prev,
+        useCustomPermissions: checked,
+        customPermissions: nextPerms
+      };
+    });
+  };
+
+  const handleUserPermissionToggle = (perm) => {
+    setFormData(prev => {
+      const exists = prev.customPermissions.includes(perm);
+      return {
+        ...prev,
+        customPermissions: exists
+          ? prev.customPermissions.filter(p => p !== perm)
+          : [...prev.customPermissions, perm]
+      };
+    });
+  };
+
+  const handleUserGroupToggle = (groupPerms) => {
+    setFormData(prev => {
+      const allSelected = groupPerms.every(p => prev.customPermissions.includes(p));
+      if (allSelected) {
+        return {
+          ...prev,
+          customPermissions: prev.customPermissions.filter(p => !groupPerms.includes(p))
+        };
+      }
+      const toAdd = groupPerms.filter(p => !prev.customPermissions.includes(p));
+      return {
+        ...prev,
+        customPermissions: [...prev.customPermissions, ...toAdd]
+      };
+    });
+  };
+
+  const allAssignablePermissions = Object.values(PERMISSIONS)
+    .flatMap(group => Object.values(group))
+    .filter(p => isSuperAdmin || p !== 'system:manage');
+
+  const permissionGroupEntries = Object.entries(PERMISSIONS).map(([groupKey, perms]) => ({
+    name: groupKey,
+    label: groupKey.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    permissions: Object.values(perms).filter(p => isSuperAdmin || p !== 'system:manage')
+  })).filter(g => g.permissions.length > 0);
+
+  const formatPermAction = (perm) => {
+    const action = perm.split(':')[1] || perm;
+    if (action === 'stats') return 'View Stats';
+    return action.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   };
 
   const validateForm = () => {
@@ -760,6 +838,188 @@ const UserForm = () => {
               </CardContent>
             </Card>
           </Grid>
+
+          {/* Granular User Permissions Override Card */}
+          {formData.role !== 'super_admin' && (
+            <Grid item xs={12}>
+              <Card
+                elevation={0}
+                sx={{
+                  border: '1px solid #e0e0e0',
+                  borderRadius: 3,
+                  overflow: 'hidden'
+                }}
+              >
+                <Box
+                  sx={{
+                    background: 'linear-gradient(135deg, #667eea15 0%, #764ba215 100%)',
+                    p: 2.5,
+                    borderBottom: '1px solid #e0e0e0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 2
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Security sx={{ color: '#667eea', fontSize: 28 }} />
+                    <Box>
+                      <Typography variant="h6" fontWeight="700">
+                        User-Specific Page & Module Permissions
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Grant or restrict specific pages/modules for this user individually (overrides role defaults when enabled)
+                      </Typography>
+                    </Box>
+                  </Box>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={Boolean(formData.useCustomPermissions)}
+                        onChange={(e) => handleToggleCustomPermissions(e.target.checked)}
+                        color="primary"
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" fontWeight={700}>
+                        {formData.useCustomPermissions ? 'Custom Permissions Active' : 'Using Role Defaults'}
+                      </Typography>
+                    }
+                  />
+                </Box>
+
+                <CardContent sx={{ p: 3 }}>
+                  {!formData.useCustomPermissions ? (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      This user currently inherits permissions from the <strong>{getRoleLabel(formData.role)}</strong> role. Toggle <strong>Custom Permissions</strong> above to give or restrict access to specific pages/modules for this user only.
+                    </Alert>
+                  ) : (
+                    <Box>
+                      <Box sx={{ mb: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Chip
+                            label={`${formData.customPermissions.length} / ${allAssignablePermissions.length} Permissions Selected`}
+                            color="primary"
+                            size="small"
+                            sx={{ fontWeight: 700 }}
+                          />
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                          <TextField
+                            size="small"
+                            placeholder="Search permissions..."
+                            value={permissionSearch}
+                            onChange={(e) => setPermissionSearch(e.target.value)}
+                            InputProps={{
+                              startAdornment: (
+                                <InputAdornment position="start">
+                                  <Search fontSize="small" color="action" />
+                                </InputAdornment>
+                              ),
+                              sx: { height: 34, fontSize: '0.82rem', borderRadius: 2 }
+                            }}
+                            sx={{ width: 200 }}
+                          />
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<Restore fontSize="small" />}
+                            onClick={() => setFormData(prev => ({ ...prev, customPermissions: getDefaultPermissionsForRole(prev.role) }))}
+                            sx={{ textTransform: 'none', borderRadius: 2 }}
+                          >
+                            Load Role Defaults
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<SelectAll fontSize="small" />}
+                            onClick={() => setFormData(prev => ({ ...prev, customPermissions: [...allAssignablePermissions] }))}
+                            sx={{ textTransform: 'none', borderRadius: 2 }}
+                          >
+                            Select All
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="inherit"
+                            startIcon={<Deselect fontSize="small" />}
+                            onClick={() => setFormData(prev => ({ ...prev, customPermissions: [] }))}
+                            sx={{ textTransform: 'none', borderRadius: 2 }}
+                          >
+                            Clear All
+                          </Button>
+                        </Box>
+                      </Box>
+
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: {
+                            xs: '1fr',
+                            sm: 'repeat(2, 1fr)',
+                            md: 'repeat(3, 1fr)'
+                          },
+                          gap: 2
+                        }}
+                      >
+                        {permissionGroupEntries
+                          .filter(g => {
+                            if (!permissionSearch.trim()) return true;
+                            const q = permissionSearch.toLowerCase();
+                            return g.label.toLowerCase().includes(q) || g.permissions.some(p => p.toLowerCase().includes(q));
+                          })
+                          .map(group => {
+                            const selectedCount = group.permissions.filter(p => formData.customPermissions.includes(p)).length;
+                            const allSelected = selectedCount === group.permissions.length;
+                            return (
+                              <Box
+                                key={group.name}
+                                sx={{
+                                  p: 1.5,
+                                  borderRadius: 2,
+                                  border: '1px solid #e2e8f0',
+                                  bgcolor: '#f8fafc'
+                                }}
+                              >
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, pb: 0.5, borderBottom: '1px solid #e2e8f0' }}>
+                                  <Typography variant="subtitle2" fontWeight={800} color="#1e293b">
+                                    {group.label} ({selectedCount}/{group.permissions.length})
+                                  </Typography>
+                                  <Button
+                                    size="small"
+                                    onClick={() => handleUserGroupToggle(group.permissions)}
+                                    sx={{ minWidth: 'auto', px: 1, fontSize: '0.72rem', textTransform: 'none' }}
+                                  >
+                                    {allSelected ? 'None' : 'All'}
+                                  </Button>
+                                </Box>
+                                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                  {group.permissions.map(perm => (
+                                    <FormControlLabel
+                                      key={perm}
+                                      sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: '0.82rem' } }}
+                                      control={
+                                        <Checkbox
+                                          size="small"
+                                          checked={formData.customPermissions.includes(perm)}
+                                          onChange={() => handleUserPermissionToggle(perm)}
+                                        />
+                                      }
+                                      label={formatPermAction(perm)}
+                                    />
+                                  ))}
+                                </Box>
+                              </Box>
+                            );
+                          })}
+                      </Box>
+                    </Box>
+                  )}
+                </CardContent>
+              </Card>
+            </Grid>
+          )}
 
           {/* Action Buttons */}
           <Grid item xs={12}>

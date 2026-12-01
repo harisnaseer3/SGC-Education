@@ -1,72 +1,106 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Paper,
-  Typography,
+  Alert,
   Box,
   Button,
+  Checkbox,
+  Chip,
+  CircularProgress,
+  Divider,
+  FormControl,
+  Grid,
+  InputAdornment,
+  MenuItem,
+  Paper,
+  Select,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
-  TableRow,
   TablePagination,
-  Chip,
-  TextField,
-  InputAdornment,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Grid,
-  Alert,
-  CircularProgress,
+  TableRow,
   Tabs,
-  Tab,
-  Checkbox,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Divider,
+  TextField,
+  Typography,
 } from '@mui/material';
 import {
-  TrendingUp,
-  SwapHoriz,
-  SchoolOutlined,
-  History,
-  Search,
-  Refresh,
+  ArrowForward,
   CheckCircle,
-  Cancel,
+  Domain,
+  EmojiEvents,
+  History,
+  Refresh,
+  SchoolOutlined,
+  Search,
+  SwapHoriz,
+  TrendingUp,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useTablePagination } from '../hooks/useTablePagination';
-
 import { getApiUrl } from '../config/api';
+import { usePermissions } from '../hooks/usePermissions';
+import { PERMISSIONS } from '../utils/constants';
+
+const getSavedInstitutionId = () => {
+  try {
+    const raw = localStorage.getItem('selectedInstitution');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return parsed?._id || parsed || '';
+    }
+  } catch (e) {
+    // ignore malformed storage
+  }
+  return '';
+};
+
+const ordinal = (n) => {
+  if (!n) return '-';
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+};
 
 const StudentPromotion = () => {
-  const navigate = useNavigate();
+  const { hasGranularPermission } = usePermissions();
+  const canViewResults = hasGranularPermission(
+    PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS,
+    [PERMISSIONS.ACADEMIC.MANAGE]
+  );
+
+  const user = useMemo(() => JSON.parse(localStorage.getItem('user') || '{}'), []);
+  const isMultiCampus = user.role === 'super_admin' || user.role === 'organization_admin';
+
   const [tabValue, setTabValue] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingResults, setLoadingResults] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Data states
+  // Campus & Reference Data
+  const [activeInstitution, setActiveInstitution] = useState(() => {
+    const saved = getSavedInstitutionId();
+    if (saved) return saved;
+    return user.institution?._id || user.institution || '';
+  });
   const [students, setStudents] = useState([]);
   const [institutions, setInstitutions] = useState([]);
   const [classes, setClasses] = useState([]);
   const [sections, setSections] = useState([]);
   const [toClasses, setToClasses] = useState([]);
   const [toSections, setToSections] = useState([]);
-  const [groups, setGroups] = useState([]);
+  const [exams, setExams] = useState([]);
+  const [examResults, setExamResults] = useState([]);
   const [history, setHistory] = useState([]);
 
   // Pagination
   const studentsPagination = useTablePagination(12);
+  const historyPagination = useTablePagination(15);
 
-  // Form states
+  // Form States
   const [selectedStudents, setSelectedStudents] = useState([]);
   const [fromInstitution, setFromInstitution] = useState('');
   const [fromClass, setFromClass] = useState('');
@@ -82,35 +116,180 @@ const StudentPromotion = () => {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterInstitution, setFilterInstitution] = useState('');
   const [filterClass, setFilterClass] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState('');
+  const [filterResultStatus, setFilterResultStatus] = useState('');
+  const [filterHistoryInstitution, setFilterHistoryInstitution] = useState('');
   const [filterOperationType, setFilterOperationType] = useState('');
+
+  const authHeaders = useCallback(
+    () => ({
+      Authorization: `Bearer ${localStorage.getItem('token')}`,
+    }),
+    []
+  );
+
+  const fetchStudents = useCallback(
+    async (instId) => {
+      try {
+        let url = `${getApiUrl('admissions')}?status=enrolled`;
+        if (instId) {
+          url += `&institution=${instId}`;
+        }
+        const response = await axios.get(url, { headers: authHeaders() });
+        setStudents(response.data.data || []);
+      } catch (err) {
+        console.error('Failed to fetch students:', err);
+        setStudents([]);
+      }
+    },
+    [authHeaders]
+  );
+
+  const fetchClasses = useCallback(
+    async (institutionId) => {
+      if (!institutionId) {
+        setClasses([]);
+        return;
+      }
+      try {
+        const response = await axios.get(
+          `${getApiUrl('classes')}?institution=${institutionId}`,
+          { headers: authHeaders() }
+        );
+        setClasses(response.data.data || []);
+      } catch (err) {
+        console.error('Failed to fetch classes:', err);
+      }
+    },
+    [authHeaders]
+  );
+
+  const fetchToClasses = useCallback(
+    async (institutionId) => {
+      if (!institutionId) {
+        setToClasses([]);
+        return;
+      }
+      try {
+        const response = await axios.get(
+          `${getApiUrl('classes')}?institution=${institutionId}`,
+          { headers: authHeaders() }
+        );
+        setToClasses(response.data.data || []);
+      } catch (err) {
+        console.error('Failed to fetch destination classes:', err);
+      }
+    },
+    [authHeaders]
+  );
+
+  const fetchSections = useCallback(
+    async (classId, institutionId) => {
+      if (!classId || !institutionId) {
+        setSections([]);
+        return;
+      }
+      try {
+        const response = await axios.get(
+          `${getApiUrl('sections')}?class=${classId}&institution=${institutionId}`,
+          { headers: authHeaders() }
+        );
+        setSections(response.data.data || []);
+      } catch (err) {
+        console.error('Failed to fetch sections:', err);
+      }
+    },
+    [authHeaders]
+  );
+
+  const fetchToSections = useCallback(
+    async (classId, institutionId) => {
+      if (!classId || !institutionId) {
+        setToSections([]);
+        return;
+      }
+      try {
+        const response = await axios.get(
+          `${getApiUrl('sections')}?class=${classId}&institution=${institutionId}`,
+          { headers: authHeaders() }
+        );
+        setToSections(response.data.data || []);
+      } catch (err) {
+        console.error('Failed to fetch destination sections:', err);
+      }
+    },
+    [authHeaders]
+  );
+
+  const fetchExams = useCallback(
+    async (institutionId) => {
+      if (!canViewResults || !institutionId) {
+        setExams([]);
+        return;
+      }
+      try {
+        const response = await axios.get(
+          `${getApiUrl('examinations/exams')}?institution=${institutionId}`,
+          { headers: authHeaders() }
+        );
+        setExams(response.data.data || []);
+      } catch (err) {
+        // User may not have exam view rights or no exams exist yet
+        setExams([]);
+      }
+    },
+    [authHeaders, canViewResults]
+  );
 
   const fetchHistory = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token');
-      
-      let url = `${getApiUrl('student-promotions')}?`;
       const params = new URLSearchParams();
-      
-      if (filterInstitution) params.append('institution', filterInstitution);
+      if (filterHistoryInstitution) params.append('institution', filterHistoryInstitution);
       if (filterOperationType) params.append('operationType', filterOperationType);
-      
-      url += params.toString();
 
-      const response = await axios.get(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
+      const response = await axios.get(
+        `${getApiUrl('student-promotions')}?${params.toString()}`,
+        { headers: authHeaders() }
+      );
       setHistory(response.data.data || []);
     } catch (err) {
-      console.error('Failed to fetch history:', err);
+      console.error('Failed to fetch promotion history:', err);
       setHistory([]);
     }
-  }, [filterInstitution, filterOperationType]);
+  }, [authHeaders, filterHistoryInstitution, filterOperationType]);
 
+  // Initial load
   useEffect(() => {
-    fetchInitialData();
+    const init = async () => {
+      try {
+        setLoading(true);
+        const instRes = await axios.get(getApiUrl('institutions'), { headers: authHeaders() });
+        const instList = instRes.data.data || [];
+        setInstitutions(instList);
+
+        const resolvedInst = activeInstitution || instList[0]?._id || '';
+        if (resolvedInst) {
+          setActiveInstitution(resolvedInst);
+          setFromInstitution(resolvedInst);
+          setToInstitution(resolvedInst);
+          setFilterHistoryInstitution(resolvedInst);
+          await Promise.all([
+            fetchStudents(resolvedInst),
+            fetchClasses(resolvedInst),
+            fetchExams(resolvedInst),
+          ]);
+        } else {
+          await fetchStudents('');
+        }
+      } catch (err) {
+        setError(err.response?.data?.message || 'Failed to load student promotion data');
+      } finally {
+        setLoading(false);
+      }
+    };
+    init();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -121,7 +300,7 @@ const StudentPromotion = () => {
     if (fromInstitution) {
       fetchClasses(fromInstitution);
     }
-  }, [fromInstitution]);
+  }, [fromInstitution, fetchClasses]);
 
   useEffect(() => {
     if (toInstitution) {
@@ -130,13 +309,15 @@ const StudentPromotion = () => {
       setToClasses([]);
       setToSections([]);
     }
-  }, [toInstitution]);
+  }, [toInstitution, fetchToClasses]);
 
   useEffect(() => {
     if (fromClass && fromInstitution) {
       fetchSections(fromClass, fromInstitution);
+    } else {
+      setSections([]);
     }
-  }, [fromClass, fromInstitution]);
+  }, [fromClass, fromInstitution, fetchSections]);
 
   useEffect(() => {
     if (toClass && toInstitution) {
@@ -144,232 +325,207 @@ const StudentPromotion = () => {
     } else {
       setToSections([]);
     }
-  }, [toClass, toInstitution]);
+  }, [toClass, toInstitution, fetchToSections]);
 
-  // Fetch classes for filter when institution changes
+  // Load Exam Report Card results whenever an Exam Term & Class are chosen
   useEffect(() => {
-    if (filterInstitution) {
-      fetchClasses(filterInstitution);
-    } else {
-      // If no institution filter, fetch classes for the default institution
-      const institutionData = localStorage.getItem('selectedInstitution');
-      if (institutionData) {
-        try {
-          const institution = JSON.parse(institutionData);
-          fetchClasses(institution._id);
-        } catch (e) {
-          console.error('Failed to parse institution data', e);
-        }
+    const loadResults = async () => {
+      if (!canViewResults || !selectedExamId || !filterClass || !activeInstitution) {
+        setExamResults([]);
+        return;
       }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterInstitution]);
+      try {
+        setLoadingResults(true);
+        const params = new URLSearchParams({
+          institution: activeInstitution,
+          examId: selectedExamId,
+          classId: filterClass,
+        });
+        const res = await axios.get(
+          `${getApiUrl('examinations/report-cards')}?${params.toString()}`,
+          { headers: authHeaders() }
+        );
+        setExamResults(res.data?.data?.students || []);
+      } catch (err) {
+        console.error('Failed to load exam results for promotion:', err);
+        setExamResults([]);
+      } finally {
+        setLoadingResults(false);
+      }
+    };
+    loadResults();
+  }, [authHeaders, activeInstitution, canViewResults, filterClass, selectedExamId]);
 
-  // Reset pagination when search term or class filter changes
   useEffect(() => {
     studentsPagination.resetPagination();
-  }, [searchTerm, filterClass]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm, filterClass, filterResultStatus, selectedExamId]);
 
-  const fetchInitialData = async () => {
-    try {
-      setLoading(true);
-      const token = localStorage.getItem('token');
-      const institutionData = localStorage.getItem('selectedInstitution');
+  useEffect(() => {
+    historyPagination.resetPagination();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterHistoryInstitution, filterOperationType]);
 
-      // Fetch institutions
-      const instRes = await axios.get(getApiUrl('institutions'), {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setInstitutions(instRes.data.data || []);
-
-      // Set default institution if available
-      if (institutionData) {
-        try {
-          const institution = JSON.parse(institutionData);
-          setFromInstitution(institution._id);
-          setFilterInstitution(institution._id);
-        } catch (e) {
-          console.error('Failed to parse institution data', e);
-        }
+  const examResultMap = useMemo(() => {
+    const map = new Map();
+    examResults.forEach((r) => {
+      if (r.studentId) {
+        map.set(r.studentId.toString(), r);
       }
+    });
+    return map;
+  }, [examResults]);
 
-      // Fetch enrolled students
-      await fetchStudents();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch data');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const getExamSummary = useCallback(
+    (student) => {
+      const sId = (student.studentId?._id || student.studentId || '').toString();
+      return sId ? examResultMap.get(sId) || null : null;
+    },
+    [examResultMap]
+  );
 
-  const fetchStudents = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const institutionData = localStorage.getItem('selectedInstitution');
+  const resetForm = useCallback(
+    (nextTabValue = tabValue) => {
+      setFromInstitution(activeInstitution || '');
+      setFromClass('');
+      setFromSection('');
+      setFromGroup('');
+      setFromAcademicYear('');
+      setToInstitution(nextTabValue === 0 ? activeInstitution || '' : '');
+      setToClass('');
+      setToSection('');
+      setToGroup('');
+      setToAcademicYear('');
+      setRemarks('');
+    },
+    [activeInstitution, tabValue]
+  );
 
-      let url = `${getApiUrl('admissions')}?status=enrolled`;
-      if (institutionData) {
-        try {
-          const institution = JSON.parse(institutionData);
-          url += `&institution=${institution._id}`;
-        } catch (e) {
-          console.error('Failed to parse institution data', e);
-        }
-      }
-
-      const response = await axios.get(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      const studentsData = response.data.data || [];
-      setStudents(studentsData);
-    } catch (err) {
-      console.error('Failed to fetch students:', err);
-    }
-  };
-
-  const fetchClasses = async (institutionId) => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${getApiUrl('classes')}?institution=${institutionId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setClasses(response.data.data || []);
-    } catch (err) {
-      console.error('Failed to fetch classes:', err);
-    }
-  };
-
-  const fetchToClasses = async (institutionId) => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${getApiUrl('classes')}?institution=${institutionId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setToClasses(response.data.data || []);
-    } catch (err) {
-      console.error('Failed to fetch to classes:', err);
-    }
-  };
-
-  const fetchSections = async (classId, institutionId) => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${getApiUrl('sections')}?class=${classId}&institution=${institutionId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setSections(response.data.data || []);
-    } catch (err) {
-      console.error('Failed to fetch sections:', err);
-    }
-  };
-
-  const fetchToSections = async (classId, institutionId) => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${getApiUrl('sections')}?class=${classId}&institution=${institutionId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setToSections(response.data.data || []);
-    } catch (err) {
-      console.error('Failed to fetch to sections:', err);
-    }
+  const handleCampusChange = async (newInstId) => {
+    setActiveInstitution(newInstId);
+    setSelectedStudents([]);
+    setFilterClass('');
+    setSelectedExamId('');
+    setFilterResultStatus('');
+    setExamResults([]);
+    setFromInstitution(newInstId);
+    setFromClass('');
+    setFromSection('');
+    setToInstitution(tabValue === 0 ? newInstId : '');
+    setToClass('');
+    setToSection('');
+    setLoading(true);
+    await Promise.all([fetchStudents(newInstId), fetchClasses(newInstId), fetchExams(newInstId)]);
+    setLoading(false);
   };
 
   const handleTabChange = (event, newValue) => {
     setTabValue(newValue);
     setSelectedStudents([]);
-    resetForm();
+    setError('');
+    setSuccess('');
+    resetForm(newValue);
   };
 
-  const resetForm = () => {
-    setFromClass('');
-    setFromSection('');
-    setFromGroup('');
-    setFromAcademicYear('');
-    setToInstitution('');
-    setToClass('');
-    setToSection('');
-    setToGroup('');
-    setToAcademicYear('');
-    setRemarks('');
-  };
+  const populateFromFields = useCallback(
+    (student) => {
+      const instId = student.institution?._id || student.institution || activeInstitution;
+      if (instId) {
+        setFromInstitution(instId);
+        if (tabValue === 0) {
+          setToInstitution((prev) => prev || instId);
+        }
+      }
+
+      const classId = student.class?._id || student.class;
+      if (classId) setFromClass(classId);
+
+      const sectionId = student.section?._id || student.section;
+      if (sectionId) setFromSection(sectionId);
+
+      const groupId = student.group?._id || student.group;
+      if (groupId) setFromGroup(groupId);
+
+      if (student.academicYear) {
+        setFromAcademicYear(student.academicYear);
+      } else if (student.studentId?.academicYear) {
+        setFromAcademicYear(student.studentId.academicYear);
+      }
+    },
+    [activeInstitution, tabValue]
+  );
 
   const handleStudentSelect = (admissionId) => {
-    setSelectedStudents(prev => {
+    setSelectedStudents((prev) => {
       if (prev.includes(admissionId)) {
-        // If deselecting, clear form if no students remain
-        const newSelection = prev.filter(id => id !== admissionId);
-        if (newSelection.length === 0) {
+        const next = prev.filter((id) => id !== admissionId);
+        if (next.length === 0) {
           resetForm();
-        } else if (newSelection.length === 1) {
-          // If only one student remains, populate from that student
-          const remainingStudent = students.find(s => s._id === newSelection[0]);
-          if (remainingStudent) {
-            populateFromFields(remainingStudent);
-          }
+        } else if (next.length === 1) {
+          const remaining = students.find((s) => s._id === next[0]);
+          if (remaining) populateFromFields(remaining);
         }
-        return newSelection;
-      } else {
-        const newSelection = [...prev, admissionId];
-        // Find the selected student's data
-        const selectedStudent = students.find(s => s._id === admissionId);
-        
-        if (selectedStudent) {
-          // Auto-fill "from" fields based on student's current admission
-          populateFromFields(selectedStudent);
-        }
-        
-        return newSelection;
+        return next;
       }
+      const next = [...prev, admissionId];
+      const selectedStudent = students.find((s) => s._id === admissionId);
+      if (selectedStudent) {
+        populateFromFields(selectedStudent);
+      }
+      return next;
     });
   };
 
-  const populateFromFields = (student) => {
-    // Handle institution (can be object or ID)
-    const institutionId = student.institution?._id || student.institution;
-    if (institutionId) {
-      setFromInstitution(institutionId);
-    }
-    
-    // Handle class (can be object or ID)
-    const classId = student.class?._id || student.class;
-    if (classId) {
-      setFromClass(classId);
-    }
-    
-    // Handle section (can be object or ID)
-    const sectionId = student.section?._id || student.section;
-    if (sectionId) {
-      setFromSection(sectionId);
-    }
-    
-    // Handle group (can be object or ID)
-    const groupId = student.group?._id || student.group;
-    if (groupId) {
-      setFromGroup(groupId);
-    }
-    
-    // Handle academic year
-    if (student.academicYear) {
-      setFromAcademicYear(student.academicYear);
-    } else if (student.studentId?.academicYear) {
-      setFromAcademicYear(student.studentId.academicYear);
-    }
-  };
+  const filteredStudents = useMemo(() => {
+    return students.filter((student) => {
+      if (filterClass) {
+        const studentClassId = student.class?._id || student.class;
+        if (studentClassId?.toString() !== filterClass.toString()) {
+          return false;
+        }
+      }
+
+      if (filterResultStatus && selectedExamId && filterClass) {
+        const summary = getExamSummary(student);
+        const status = summary?.resultStatus || 'Pending';
+        if (status !== filterResultStatus) return false;
+      }
+
+      if (searchTerm) {
+        const q = searchTerm.toLowerCase();
+        const name = (student.personalInfo?.name || student.studentId?.user?.name || '').toLowerCase();
+        const enrollment = (student.studentId?.enrollmentNumber || '').toLowerCase();
+        const rollNumber = (student.rollNumber || '').toLowerCase();
+        return name.includes(q) || enrollment.includes(q) || rollNumber.includes(q);
+      }
+
+      return true;
+    });
+  }, [students, filterClass, filterResultStatus, selectedExamId, searchTerm, getExamSummary]);
+
+  const passedFilteredStudents = useMemo(() => {
+    if (!selectedExamId || !filterClass) return [];
+    return filteredStudents.filter((s) => getExamSummary(s)?.resultStatus === 'Pass');
+  }, [filteredStudents, getExamSummary, selectedExamId, filterClass]);
 
   const handleSelectAll = () => {
-    if (selectedStudents.length === filteredStudents.length) {
+    if (selectedStudents.length === filteredStudents.length && filteredStudents.length > 0) {
       setSelectedStudents([]);
       resetForm();
     } else {
-      const allIds = filteredStudents.map(s => s._id);
+      const allIds = filteredStudents.map((s) => s._id);
       setSelectedStudents(allIds);
-      // If only one student, populate from fields
-      if (filteredStudents.length === 1) {
+      if (filteredStudents.length > 0) {
         populateFromFields(filteredStudents[0]);
       }
     }
+  };
+
+  const handleSelectAllPassed = () => {
+    if (passedFilteredStudents.length === 0) return;
+    const passedIds = passedFilteredStudents.map((s) => s._id);
+    setSelectedStudents(passedIds);
+    populateFromFields(passedFilteredStudents[0]);
   };
 
   const handleSubmit = async () => {
@@ -382,26 +538,23 @@ const StudentPromotion = () => {
     const promotionType = operationTypes[tabValue];
 
     if (promotionType === 'passout') {
-      // For passout, we don't need 'to' details
       if (!fromInstitution || !fromClass || !fromSection) {
-        setError('Please fill in all required fields');
+        setError('Please fill in all required FROM fields (Institution, Class, Section)');
         return;
       }
     } else {
-      // For promote and transfer, we need 'to' details
       if (!fromInstitution || !fromClass || !fromSection || !toInstitution || !toClass || !toSection) {
-        setError('Please fill in all required fields');
+        setError('Please fill in all required FROM and TO fields');
         return;
       }
     }
 
     try {
-      setLoading(true);
+      setSubmitting(true);
       setError('');
       setSuccess('');
 
-      const token = localStorage.getItem('token');
-
+      const currYear = new Date().getFullYear();
       const payload = {
         promotionType,
         studentIds: selectedStudents,
@@ -410,20 +563,23 @@ const StudentPromotion = () => {
           class: fromClass,
           section: fromSection,
           group: fromGroup || undefined,
-          academicYear: fromAcademicYear || new Date().getFullYear() + '-' + (new Date().getFullYear() + 1),
+          academicYear: fromAcademicYear || `${currYear}-${currYear + 1}`,
         },
-        to: promotionType !== 'passout' ? {
-          institution: toInstitution,
-          class: toClass,
-          section: toSection,
-          group: toGroup || undefined,
-          academicYear: toAcademicYear || new Date().getFullYear() + 1 + '-' + (new Date().getFullYear() + 2),
-        } : undefined,
+        to:
+          promotionType !== 'passout'
+            ? {
+                institution: toInstitution,
+                class: toClass,
+                section: toSection,
+                group: toGroup || undefined,
+                academicYear: toAcademicYear || `${currYear + 1}-${currYear + 2}`,
+              }
+            : undefined,
         remarks: remarks || undefined,
       };
 
       const response = await axios.post(getApiUrl('student-promotions'), payload, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: authHeaders(),
       });
 
       const resData = response.data?.data;
@@ -433,378 +589,513 @@ const StudentPromotion = () => {
         setSuccess(response.data.message || 'Operation completed successfully');
         setSelectedStudents([]);
         resetForm();
-        fetchStudents();
+        fetchStudents(activeInstitution);
         fetchHistory();
-        setTimeout(() => setSuccess(''), 5000);
+        setTimeout(() => setSuccess(''), 6000);
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to process operation');
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const filteredStudents = students.filter(student => {
-    // Filter by class if selected
-    if (filterClass) {
-      const studentClassId = student.class?._id || student.class;
-      if (studentClassId?.toString() !== filterClass.toString()) {
-        return false;
-      }
-    }
-
-    // Filter by search term
-    if (searchTerm) {
-      const searchLower = searchTerm.toLowerCase();
-      // Get name from personalInfo (admission) or user (student)
-      const name = (student.personalInfo?.name || student.studentId?.user?.name || '').toLowerCase();
-      const enrollment = student.studentId?.enrollmentNumber?.toLowerCase() || '';
-      const rollNumber = student.rollNumber?.toLowerCase() || '';
-      
-      return name.includes(searchLower) || 
-             enrollment.includes(searchLower) || 
-             rollNumber.includes(searchLower);
-    }
-
-    return true;
-  });
-
   const getStatusColor = (status) => {
     const colors = {
-      'enrolled': 'success',
-      'transferred': 'warning',
-      'graduated': 'info',
-      'active': 'success',
+      enrolled: 'success',
+      transferred: 'warning',
+      graduated: 'info',
+      active: 'success',
     };
     return colors[status] || 'default';
   };
 
   const getOperationTypeLabel = (type) => {
     const labels = {
-      'promote': 'Promote',
-      'transfer': 'Transfer',
-      'passout': 'Pass Out',
+      promote: 'Promote',
+      transfer: 'Transfer',
+      passout: 'Pass Out',
     };
     return labels[type] || type;
   };
 
+  const hasExamResultsLoaded = Boolean(selectedExamId && filterClass && examResults.length > 0);
+  const paginatedStudents = studentsPagination.getPaginatedData(filteredStudents);
+  const paginatedHistory = historyPagination.getPaginatedData(history);
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: '#f5f5f5', overflowX: 'hidden' }}>
-      <Box sx={{ mt: 3, mb: 3, flex: 1, px: 3, width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-        <Paper sx={{ p: 3, width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-            <Typography variant="h4" fontWeight="bold" color="#667eea">
-              Student Promotion & Transfer
+    <Box sx={{ p: { xs: 1.5, sm: 3 } }}>
+      {/* Examination Module Matching Gradient Header */}
+      <Paper
+        elevation={0}
+        sx={{
+          p: 2.5,
+          mb: 3,
+          borderRadius: 3,
+          background: 'linear-gradient(135deg, #e11d48 0%, #9333ea 100%)',
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 2,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: 'rgba(255,255,255,0.18)', display: 'flex' }}>
+            <TrendingUp sx={{ fontSize: 32 }} />
+          </Box>
+          <Box>
+            <Typography variant="h5" fontWeight={800}>
+              Student Promotion, Transfer &amp; Pass Out
+            </Typography>
+            <Typography variant="body2" sx={{ opacity: 0.9 }}>
+              Promote classes using exam results, transfer students across campuses, mark pass outs, and track promotion history
             </Typography>
           </Box>
+        </Box>
 
-          {error && (
-            <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
-              {error}
-            </Alert>
-          )}
+        {isMultiCampus && institutions.length > 0 && (
+          <FormControl
+            size="small"
+            sx={{
+              minWidth: 230,
+              bgcolor: 'rgba(255,255,255,0.95)',
+              borderRadius: 2,
+              '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
+            }}
+          >
+            <Select
+              value={activeInstitution}
+              displayEmpty
+              startAdornment={<Domain sx={{ mr: 1, color: '#e11d48', fontSize: 20 }} />}
+              onChange={(e) => handleCampusChange(e.target.value)}
+            >
+              {institutions.map((inst) => (
+                <MenuItem key={inst._id} value={inst._id}>
+                  {inst.name} ({inst.code})
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
+      </Paper>
 
-          {success && (
-            <Alert severity="success" sx={{ mb: 3 }} onClose={() => setSuccess('')}>
-              {success}
-            </Alert>
-          )}
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
+          {error}
+        </Alert>
+      )}
+      {success && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>
+          {success}
+        </Alert>
+      )}
 
-          {/* Tabs */}
-          <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-            <Tabs value={tabValue} onChange={handleTabChange}>
-              <Tab label="Promote" icon={<TrendingUp />} iconPosition="start" />
-              <Tab label="Transfer" icon={<SwapHoriz />} iconPosition="start" />
-              <Tab label="Pass Out" icon={<SchoolOutlined />} iconPosition="start" />
-              <Tab label="History" icon={<History />} iconPosition="start" />
-            </Tabs>
-          </Box>
+      {/* Operation Mode Tabs */}
+      <Paper elevation={0} sx={{ mb: 3, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+        <Tabs
+          value={tabValue}
+          onChange={handleTabChange}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{
+            px: 1,
+            '& .MuiTab-root': { fontWeight: 700, textTransform: 'none', minHeight: 52 },
+            '& .Mui-selected': { color: '#e11d48' },
+            '& .MuiTabs-indicator': { backgroundColor: '#e11d48', height: 3 },
+          }}
+        >
+          <Tab icon={<TrendingUp fontSize="small" />} iconPosition="start" label="Promote Class" />
+          <Tab icon={<SwapHoriz fontSize="small" />} iconPosition="start" label="Transfer Campus" />
+          <Tab icon={<SchoolOutlined fontSize="small" />} iconPosition="start" label="Pass Out / Graduate" />
+          <Tab icon={<History fontSize="small" />} iconPosition="start" label="Promotion History" />
+        </Tabs>
+      </Paper>
 
-          {tabValue < 3 && (
-            <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-              {/* Student Selection Section */}
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#667eea' }}>
-                  SELECT STUDENTS
+      {tabValue < 3 && (
+        <Box>
+          {/* Compact KPI Strip */}
+          <Grid container spacing={2} sx={{ mb: 3 }}>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  ENROLLED MATCHED
                 </Typography>
+                <Typography variant="h5" fontWeight={800} color="#0f172a">
+                  {filteredStudents.length}
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  SELECTED STUDENTS
+                </Typography>
+                <Typography variant="h5" fontWeight={800} color="#e11d48">
+                  {selectedStudents.length}
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  EXAM PASSED
+                </Typography>
+                <Typography variant="h5" fontWeight={800} color="#16a34a">
+                  {hasExamResultsLoaded ? passedFilteredStudents.length : '-'}
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  OPERATION MODE
+                </Typography>
+                <Typography variant="h6" fontWeight={800} color="#7c3aed" sx={{ mt: 0.3 }}>
+                  {tabValue === 0 ? 'Promote Class' : tabValue === 1 ? 'Transfer Campus' : 'Pass Out'}
+                </Typography>
+              </Paper>
+            </Grid>
+          </Grid>
+
+          {/* Student Filter & Exam Result Integration Bar */}
+          <Paper elevation={0} sx={{ p: 2.5, mb: 3, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="subtitle1" fontWeight={800} color="#0f172a">
+                  1. Select Students
+                </Typography>
+                {selectedExamId && !filterClass && (
+                  <Chip
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                    label="Select a Class to load Exam Pass/Fail status"
+                  />
+                )}
+              </Box>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                {hasExamResultsLoaded && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="success"
+                    startIcon={<EmojiEvents fontSize="small" />}
+                    onClick={handleSelectAllPassed}
+                    disabled={passedFilteredStudents.length === 0}
+                    sx={{ fontWeight: 700, textTransform: 'none' }}
+                  >
+                    Select All Passed ({passedFilteredStudents.length})
+                  </Button>
+                )}
                 <Button
                   size="small"
-                  onClick={handleSelectAll}
                   variant="outlined"
+                  onClick={handleSelectAll}
+                  disabled={filteredStudents.length === 0}
+                  sx={{ fontWeight: 700, textTransform: 'none', borderColor: '#cbd5e1', color: '#334155' }}
                 >
-                  {selectedStudents.length === filteredStudents.length ? 'Deselect All' : 'Select All'}
+                  {selectedStudents.length === filteredStudents.length && filteredStudents.length > 0
+                    ? 'Deselect All'
+                    : `Select All (${filteredStudents.length})`}
                 </Button>
+                {(filterClass || searchTerm || selectedExamId || filterResultStatus) && (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setFilterClass('');
+                      setSearchTerm('');
+                      setSelectedExamId('');
+                      setFilterResultStatus('');
+                    }}
+                    sx={{ fontWeight: 700, textTransform: 'none', color: '#e11d48' }}
+                  >
+                    Clear Filters
+                  </Button>
+                )}
               </Box>
+            </Box>
 
-              {/* Filters */}
-              <Paper sx={{ p: 3, mb: 3 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                  <Typography variant="h6">
-                    Filters
-                  </Typography>
-                  {(filterClass || searchTerm) && (
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setFilterClass('');
-                        setSearchTerm('');
-                      }}
-                      sx={{ textTransform: 'none', color: '#667eea', fontWeight: 600 }}
-                    >
-                      Clear Filters
-                    </Button>
-                  )}
-                </Box>
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: {
-                      xs: '1fr',
-                      sm: 'repeat(2, 1fr)',
-                      md: '2fr 1.5fr'
-                    },
-                    gap: 2,
-                    alignItems: 'center'
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} sm={6} md={canViewResults ? 4 : 7}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Search Student"
+                  placeholder="Name, Enrollment #, Roll #..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <Search fontSize="small" color="action" />
+                      </InputAdornment>
+                    ),
                   }}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6} md={canViewResults ? 3 : 5}>
+                <TextField
+                  fullWidth
+                  select
+                  size="small"
+                  label="Filter by Class"
+                  value={filterClass}
+                  onChange={(e) => setFilterClass(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                  SelectProps={{ displayEmpty: true }}
                 >
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Search"
-                    placeholder="Search by name, enrollment, or roll number"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                  />
-                  <TextField
-                    fullWidth
-                    select
-                    size="small"
-                    label="Class"
-                    value={filterClass}
-                    onChange={(e) => setFilterClass(e.target.value)}
-                    InputLabelProps={{
-                      shrink: true
-                    }}
-                    SelectProps={{
-                      displayEmpty: true
-                    }}
-                  >
-                    <MenuItem value="">
-                      All Classes
+                  <MenuItem value="">All Classes</MenuItem>
+                  {classes.map((cls) => (
+                    <MenuItem key={cls._id} value={cls._id}>
+                      {cls.name}
                     </MenuItem>
-                    {classes.map((cls) => (
-                      <MenuItem key={cls._id} value={cls._id}>
-                        {cls.name}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Box>
-              </Paper>
-
-              {loading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
-                  <CircularProgress />
-                </Box>
-              ) : (
-                <TableContainer component={Paper} sx={{ overflowX: 'auto', width: '100%' }}>
-                  <Table sx={{ minWidth: 650 }}>
-                    <TableHead>
-                      <TableRow sx={{ bgcolor: '#667eea', '& .MuiTableCell-head': { color: 'white', fontWeight: 'bold' } }}>
-                        <TableCell padding="checkbox">
-                          <Checkbox
-                            checked={selectedStudents.length === filteredStudents.length && filteredStudents.length > 0}
-                            indeterminate={selectedStudents.length > 0 && selectedStudents.length < filteredStudents.length}
-                            onChange={handleSelectAll}
-                            sx={{ 
-                              color: 'white',
-                              '&.Mui-checked': { color: 'white' },
-                              '&.MuiCheckbox-indeterminate': { color: 'white' }
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>Name</TableCell>
-                        <TableCell>Enrollment</TableCell>
-                        <TableCell>Roll No</TableCell>
-                        <TableCell>Class</TableCell>
-                        <TableCell>Status</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {(() => {
-                        const paginatedStudents = studentsPagination.getPaginatedData(filteredStudents);
-                        if (paginatedStudents.length === 0) {
-                          return (
-                            <TableRow>
-                              <TableCell colSpan={6} align="center">
-                                {searchTerm ? 'No students found matching your search' : 'No students found'}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        }
-                        return paginatedStudents.map((student) => (
-                          <TableRow
-                            key={student._id}
-                            hover
-                            selected={selectedStudents.includes(student._id)}
-                          >
-                            <TableCell padding="checkbox">
-                              <Checkbox
-                                checked={selectedStudents.includes(student._id)}
-                                onChange={() => handleStudentSelect(student._id)}
-                              />
-                            </TableCell>
-                            <TableCell>
-                              {student.personalInfo?.name || student.studentId?.user?.name || 'N/A'}
-                            </TableCell>
-                            <TableCell>{student.studentId?.enrollmentNumber || '-'}</TableCell>
-                            <TableCell>{student.rollNumber || '-'}</TableCell>
-                            <TableCell>
-                              {student.class?.name || '-'} / {student.section?.name || '-'}
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                label={student.status || 'enrolled'}
-                                color={getStatusColor(student.status)}
-                                size="small"
-                              />
-                            </TableCell>
-                          </TableRow>
-                        ));
-                      })()}
-                    </TableBody>
-                  </Table>
-                  {filteredStudents.length > 0 && (
-                    <TablePagination
-                      component="div"
-                      count={filteredStudents.length}
-                      page={studentsPagination.page}
-                      onPageChange={studentsPagination.handleChangePage}
-                      rowsPerPage={studentsPagination.rowsPerPage}
-                      onRowsPerPageChange={studentsPagination.handleChangeRowsPerPage}
-                      rowsPerPageOptions={studentsPagination.rowsPerPageOptions}
-                      labelRowsPerPage="Rows per page:"
-                    />
-                  )}
-                </TableContainer>
-              )}
-
-              {/* Promotion Details Section Below */}
-              <Paper sx={{ p: 3, mt: 4 }}>
-                <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#667eea', mb: 3 }}>
-                  {tabValue === 0 ? 'PROMOTION DETAILS' : tabValue === 1 ? 'TRANSFER DETAILS' : 'PASS OUT DETAILS'}
-                </Typography>
-
-                {/* From Section */}
-                <Box sx={{ mb: 3 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', mb: 1.5 }}>
-                    FROM
-                  </Typography>
-                  <Box
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: {
-                        xs: '1fr',
-                        sm: 'repeat(2, 1fr)',
-                        md: 'repeat(4, 1fr)'
-                      },
-                      gap: 2,
-                      alignItems: 'center'
-                    }}
-                  >
+                  ))}
+                </TextField>
+              </Grid>
+              {canViewResults && (
+                <>
+                  <Grid item xs={12} sm={6} md={3}>
                     <TextField
                       fullWidth
                       select
                       size="small"
-                      label="Institution *"
-                      value={fromInstitution}
-                      onChange={(e) => setFromInstitution(e.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                      SelectProps={{ displayEmpty: true }}
-                    >
-                      <MenuItem value="">Select Institution</MenuItem>
-                      {institutions.map((inst) => (
-                        <MenuItem key={inst._id} value={inst._id}>
-                          {inst.name}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    <TextField
-                      fullWidth
-                      select
-                      size="small"
-                      label="Class *"
-                      value={fromClass}
-                      onChange={(e) => setFromClass(e.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                      SelectProps={{ displayEmpty: true }}
-                    >
-                      <MenuItem value="">Select Class</MenuItem>
-                      {classes.map((cls) => (
-                        <MenuItem key={cls._id} value={cls._id}>
-                          {cls.name}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    <TextField
-                      fullWidth
-                      select
-                      size="small"
-                      label="Section *"
-                      value={fromSection}
-                      onChange={(e) => setFromSection(e.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                      SelectProps={{ displayEmpty: true }}
-                    >
-                      <MenuItem value="">Select Section</MenuItem>
-                      {sections.map((sec) => (
-                        <MenuItem key={sec._id} value={sec._id}>
-                          {sec.name}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="Academic Year"
-                      value={fromAcademicYear}
-                      onChange={(e) => setFromAcademicYear(e.target.value)}
-                      placeholder="2024-2025"
-                      InputLabelProps={{ shrink: true }}
-                    />
-                  </Box>
-                </Box>
-
-                {/* To Section - Only for Promote and Transfer */}
-                {tabValue < 2 && (
-                  <Box sx={{ mb: 3 }}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', mb: 1.5 }}>
-                      TO
-                    </Typography>
-                    <Box
-                      sx={{
-                        display: 'grid',
-                        gridTemplateColumns: {
-                          xs: '1fr',
-                          sm: 'repeat(2, 1fr)',
-                          md: 'repeat(4, 1fr)'
-                        },
-                        gap: 2,
-                        alignItems: 'center'
+                      label="Reference Exam Term (Optional)"
+                      value={selectedExamId}
+                      onChange={(e) => {
+                        setSelectedExamId(e.target.value);
+                        setFilterResultStatus('');
                       }}
+                      InputLabelProps={{ shrink: true }}
+                      SelectProps={{ displayEmpty: true }}
                     >
+                      <MenuItem value="">No Exam Filter</MenuItem>
+                      {exams.map((ex) => (
+                        <MenuItem key={ex._id} value={ex._id}>
+                          {ex.name} ({ex.academicYear})
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  </Grid>
+                  <Grid item xs={12} sm={6} md={2}>
+                    <TextField
+                      fullWidth
+                      select
+                      size="small"
+                      label="Exam Result"
+                      value={filterResultStatus}
+                      onChange={(e) => setFilterResultStatus(e.target.value)}
+                      disabled={!selectedExamId || !filterClass}
+                      InputLabelProps={{ shrink: true }}
+                      SelectProps={{ displayEmpty: true }}
+                    >
+                      <MenuItem value="">All Results</MenuItem>
+                      <MenuItem value="Pass">Pass Only</MenuItem>
+                      <MenuItem value="Fail">Fail Only</MenuItem>
+                      <MenuItem value="Pending">Pending</MenuItem>
+                    </TextField>
+                  </Grid>
+                </>
+              )}
+            </Grid>
+          </Paper>
+
+          {/* Student Selection Table */}
+          {loading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+              <CircularProgress />
+            </Box>
+          ) : (
+            <TableContainer
+              component={Paper}
+              elevation={0}
+              sx={{ borderRadius: 2.5, border: '1px solid #e2e8f0', overflowX: 'auto' }}
+            >
+              <Table size="small" sx={{ minWidth: 720 }}>
+                <TableHead>
+                  <TableRow sx={{ bgcolor: '#f8fafc' }}>
+                    <TableCell padding="checkbox">
+                      <Checkbox
+                        size="small"
+                        checked={
+                          selectedStudents.length === filteredStudents.length &&
+                          filteredStudents.length > 0
+                        }
+                        indeterminate={
+                          selectedStudents.length > 0 &&
+                          selectedStudents.length < filteredStudents.length
+                        }
+                        onChange={handleSelectAll}
+                      />
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 800 }}>Student Name</TableCell>
+                    <TableCell sx={{ fontWeight: 800 }}>Roll #</TableCell>
+                    <TableCell sx={{ fontWeight: 800 }}>Enrollment #</TableCell>
+                    <TableCell sx={{ fontWeight: 800 }}>Current Class / Section</TableCell>
+                    {selectedExamId && filterClass && (
+                      <>
+                        <TableCell align="center" sx={{ fontWeight: 800 }}>
+                          {loadingResults ? 'Loading Result...' : 'Exam Result'}
+                        </TableCell>
+                        <TableCell align="center" sx={{ fontWeight: 800 }}>
+                          % / Grade / Rank
+                        </TableCell>
+                      </>
+                    )}
+                    <TableCell align="center" sx={{ fontWeight: 800 }}>
+                      Status
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {paginatedStudents.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={selectedExamId && filterClass ? 8 : 6}
+                        align="center"
+                        sx={{ py: 4, color: 'text.secondary' }}
+                      >
+                        {searchTerm || filterClass
+                          ? 'No enrolled students match the selected filters'
+                          : 'No enrolled students found for this campus'}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paginatedStudents.map((student) => {
+                      const isSelected = selectedStudents.includes(student._id);
+                      const summary = selectedExamId && filterClass ? getExamSummary(student) : null;
+
+                      return (
+                        <TableRow
+                          key={student._id}
+                          hover
+                          selected={isSelected}
+                          onClick={() => handleStudentSelect(student._id)}
+                          sx={{ cursor: 'pointer' }}
+                        >
+                          <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              size="small"
+                              checked={isSelected}
+                              onChange={() => handleStudentSelect(student._id)}
+                            />
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 700, color: '#0f172a' }}>
+                            {student.personalInfo?.name || student.studentId?.user?.name || 'N/A'}
+                          </TableCell>
+                          <TableCell>{student.rollNumber || '-'}</TableCell>
+                          <TableCell sx={{ color: 'text.secondary' }}>
+                            {student.studentId?.enrollmentNumber || '-'}
+                          </TableCell>
+                          <TableCell>
+                            {student.class?.name || '-'} / {student.section?.name || '-'}
+                          </TableCell>
+                          {selectedExamId && filterClass && (
+                            <>
+                              <TableCell align="center">
+                                {summary ? (
+                                  <Chip
+                                    size="small"
+                                    label={summary.resultStatus}
+                                    color={
+                                      summary.resultStatus === 'Pass'
+                                        ? 'success'
+                                        : summary.resultStatus === 'Fail'
+                                        ? 'error'
+                                        : 'default'
+                                    }
+                                    sx={{ fontWeight: 700 }}
+                                  />
+                                ) : (
+                                  <Chip size="small" label="Pending" variant="outlined" />
+                                )}
+                              </TableCell>
+                              <TableCell align="center">
+                                {summary && summary.overallPercentage !== null ? (
+                                  <Typography variant="body2" fontWeight={700}>
+                                    {summary.overallPercentage}% ({summary.overallGrade})
+                                    {summary.rank ? ` • ${ordinal(summary.rank)}` : ''}
+                                  </Typography>
+                                ) : (
+                                  '-'
+                                )}
+                              </TableCell>
+                            </>
+                          )}
+                          <TableCell align="center">
+                            <Chip
+                              label={student.status || 'enrolled'}
+                              color={getStatusColor(student.status)}
+                              size="small"
+                              sx={{ textTransform: 'capitalize', fontWeight: 600 }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+              {filteredStudents.length > 0 && (
+                <TablePagination
+                  component="div"
+                  count={filteredStudents.length}
+                  page={studentsPagination.page}
+                  onPageChange={studentsPagination.handleChangePage}
+                  rowsPerPage={studentsPagination.rowsPerPage}
+                  onRowsPerPageChange={studentsPagination.handleChangeRowsPerPage}
+                  rowsPerPageOptions={studentsPagination.rowsPerPageOptions}
+                  labelRowsPerPage="Rows per page:"
+                />
+              )}
+            </TableContainer>
+          )}
+
+          {/* Promotion / Transfer / Passout Details Card */}
+          <Paper elevation={0} sx={{ p: 3, mt: 3, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2.5, flexWrap: 'wrap', gap: 1 }}>
+              <Typography variant="subtitle1" fontWeight={800} color="#0f172a">
+                2.{' '}
+                {tabValue === 0
+                  ? 'Promotion Target Details'
+                  : tabValue === 1
+                  ? 'Campus Transfer Target Details'
+                  : 'Pass Out / Graduation Details'}
+              </Typography>
+              <Chip
+                size="small"
+                color={selectedStudents.length > 0 ? 'primary' : 'default'}
+                label={`${selectedStudents.length} student(s) selected`}
+                sx={{ fontWeight: 700 }}
+              />
+            </Box>
+
+            <Grid container spacing={2.5} alignItems="flex-start">
+              {/* FROM panel */}
+              <Grid item xs={12} md={tabValue < 2 ? 5.5 : 12}>
+                <Paper
+                  elevation={0}
+                  sx={{ p: 2, borderRadius: 2, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}
+                >
+                  <Typography variant="caption" fontWeight={800} color="#475569" sx={{ display: 'block', mb: 1.5 }}>
+                    FROM (CURRENT PLACEMENT)
+                  </Typography>
+                  <Grid container spacing={1.5}>
+                    <Grid item xs={12} sm={6}>
                       <TextField
                         fullWidth
                         select
                         size="small"
                         label="Institution *"
-                        value={toInstitution}
+                        value={fromInstitution}
                         onChange={(e) => {
-                          setToInstitution(e.target.value);
-                          setToClass('');
-                          setToSection('');
+                          setFromInstitution(e.target.value);
+                          setFromClass('');
+                          setFromSection('');
+                          if (tabValue === 0) {
+                            setToInstitution(e.target.value);
+                          }
                         }}
                         InputLabelProps={{ shrink: true }}
                         SelectProps={{ displayEmpty: true }}
@@ -816,236 +1107,390 @@ const StudentPromotion = () => {
                           </MenuItem>
                         ))}
                       </TextField>
-
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
                       <TextField
                         fullWidth
                         select
                         size="small"
                         label="Class *"
-                        value={toClass}
+                        value={fromClass}
                         onChange={(e) => {
-                          setToClass(e.target.value);
-                          setToSection('');
+                          setFromClass(e.target.value);
+                          setFromSection('');
                         }}
-                        disabled={!toInstitution}
                         InputLabelProps={{ shrink: true }}
                         SelectProps={{ displayEmpty: true }}
                       >
                         <MenuItem value="">Select Class</MenuItem>
-                        {toInstitution && toClasses.map((cls) => (
+                        {classes.map((cls) => (
                           <MenuItem key={cls._id} value={cls._id}>
                             {cls.name}
                           </MenuItem>
                         ))}
                       </TextField>
-
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
                       <TextField
                         fullWidth
                         select
                         size="small"
                         label="Section *"
-                        value={toSection}
-                        onChange={(e) => setToSection(e.target.value)}
-                        disabled={!toClass}
+                        value={fromSection}
+                        onChange={(e) => setFromSection(e.target.value)}
                         InputLabelProps={{ shrink: true }}
                         SelectProps={{ displayEmpty: true }}
                       >
                         <MenuItem value="">Select Section</MenuItem>
-                        {toClass && toSections.map((sec) => (
+                        {sections.map((sec) => (
                           <MenuItem key={sec._id} value={sec._id}>
                             {sec.name}
                           </MenuItem>
                         ))}
                       </TextField>
-
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
                       <TextField
                         fullWidth
                         size="small"
                         label="Academic Year"
-                        value={toAcademicYear}
-                        onChange={(e) => setToAcademicYear(e.target.value)}
-                        placeholder="2025-2026"
+                        value={fromAcademicYear}
+                        onChange={(e) => setFromAcademicYear(e.target.value)}
+                        placeholder="e.g. 2025-2026"
                         InputLabelProps={{ shrink: true }}
                       />
-                    </Box>
-                  </Box>
-                )}
+                    </Grid>
+                  </Grid>
+                </Paper>
+              </Grid>
 
-                <Box sx={{ mb: 3 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Remarks"
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    multiline
-                    rows={3}
-                    InputLabelProps={{ shrink: true }}
-                  />
-                </Box>
-
-                <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-                  <Button
-                    variant="outlined"
-                    onClick={resetForm}
-                    disabled={loading}
-                    sx={{ height: 40 }}
-                  >
-                    Reset
-                  </Button>
-                  <Button
-                    variant="contained"
-                    onClick={handleSubmit}
-                    disabled={loading || selectedStudents.length === 0}
-                    startIcon={loading ? <CircularProgress size={20} /> : <CheckCircle />}
-                    sx={{ bgcolor: '#667eea', '&:hover': { bgcolor: '#5a6fd6' }, height: 40 }}
-                  >
-                    {loading ? 'Processing...' : tabValue === 0 ? 'Promote' : tabValue === 1 ? 'Transfer' : 'Pass Out'}
-                  </Button>
-                </Box>
-              </Paper>
-            </Box>
-          )}
-
-          {/* History Tab */}
-          {tabValue === 3 && (
-            <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-              <Paper sx={{ p: 3, mb: 3 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                  <Typography variant="h6">
-                    Filters
-                  </Typography>
-                  {(filterInstitution || filterOperationType) && (
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setFilterInstitution('');
-                        setFilterOperationType('');
-                      }}
-                      sx={{ textTransform: 'none', color: '#667eea', fontWeight: 600 }}
-                    >
-                      Clear Filters
-                    </Button>
-                  )}
-                </Box>
-                <Box
+              {/* Center arrow */}
+              {tabValue < 2 && (
+                <Grid
+                  item
+                  xs={12}
+                  md={1}
                   sx={{
-                    display: 'grid',
-                    gridTemplateColumns: {
-                      xs: '1fr',
-                      sm: 'repeat(2, 1fr)',
-                      md: '2fr 2fr 1fr'
-                    },
-                    gap: 2,
-                    alignItems: 'center'
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    alignSelf: 'center',
+                    py: { xs: 0.5, md: 0 },
                   }}
                 >
-                  <TextField
-                    fullWidth
-                    select
-                    size="small"
-                    label="Institution"
-                    value={filterInstitution}
-                    onChange={(e) => setFilterInstitution(e.target.value)}
-                    InputLabelProps={{ shrink: true }}
-                    SelectProps={{ displayEmpty: true }}
+                  <Box
+                    sx={{
+                      p: 1,
+                      borderRadius: '50%',
+                      bgcolor: '#fdf2f8',
+                      color: '#e11d48',
+                      display: 'flex',
+                      transform: { xs: 'rotate(90deg)', md: 'none' },
+                    }}
                   >
-                    <MenuItem value="">All Institutions</MenuItem>
-                    {institutions.map((inst) => (
-                      <MenuItem key={inst._id} value={inst._id}>
-                        {inst.name}
-                      </MenuItem>
-                    ))}
-                  </TextField>
+                    <ArrowForward />
+                  </Box>
+                </Grid>
+              )}
 
-                  <TextField
-                    fullWidth
-                    select
-                    size="small"
-                    label="Operation Type"
-                    value={filterOperationType}
-                    onChange={(e) => setFilterOperationType(e.target.value)}
-                    InputLabelProps={{ shrink: true }}
-                    SelectProps={{ displayEmpty: true }}
+              {/* TO panel */}
+              {tabValue < 2 && (
+                <Grid item xs={12} md={5.5}>
+                  <Paper
+                    elevation={0}
+                    sx={{ p: 2, borderRadius: 2, bgcolor: '#fdf4ff', border: '1px solid #f3e8ff' }}
                   >
-                    <MenuItem value="">All Types</MenuItem>
-                    <MenuItem value="promote">Promote</MenuItem>
-                    <MenuItem value="transfer">Transfer</MenuItem>
-                    <MenuItem value="passout">Pass Out</MenuItem>
-                  </TextField>
+                    <Typography variant="caption" fontWeight={800} color="#7e22ce" sx={{ display: 'block', mb: 1.5 }}>
+                      TO ({tabValue === 0 ? 'NEXT CLASS / SESSION' : 'DESTINATION CAMPUS'})
+                    </Typography>
+                    <Grid container spacing={1.5}>
+                      <Grid item xs={12} sm={6}>
+                        <TextField
+                          fullWidth
+                          select
+                          size="small"
+                          label="Institution *"
+                          value={toInstitution}
+                          onChange={(e) => {
+                            setToInstitution(e.target.value);
+                            setToClass('');
+                            setToSection('');
+                          }}
+                          InputLabelProps={{ shrink: true }}
+                          SelectProps={{ displayEmpty: true }}
+                        >
+                          <MenuItem value="">Select Institution</MenuItem>
+                          {institutions.map((inst) => (
+                            <MenuItem key={inst._id} value={inst._id}>
+                              {inst.name}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <TextField
+                          fullWidth
+                          select
+                          size="small"
+                          label="Class *"
+                          value={toClass}
+                          onChange={(e) => {
+                            setToClass(e.target.value);
+                            setToSection('');
+                          }}
+                          disabled={!toInstitution}
+                          InputLabelProps={{ shrink: true }}
+                          SelectProps={{ displayEmpty: true }}
+                        >
+                          <MenuItem value="">Select Class</MenuItem>
+                          {toInstitution &&
+                            toClasses.map((cls) => (
+                              <MenuItem key={cls._id} value={cls._id}>
+                                {cls.name}
+                              </MenuItem>
+                            ))}
+                        </TextField>
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <TextField
+                          fullWidth
+                          select
+                          size="small"
+                          label="Section *"
+                          value={toSection}
+                          onChange={(e) => setToSection(e.target.value)}
+                          disabled={!toClass}
+                          InputLabelProps={{ shrink: true }}
+                          SelectProps={{ displayEmpty: true }}
+                        >
+                          <MenuItem value="">Select Section</MenuItem>
+                          {toClass &&
+                            toSections.map((sec) => (
+                              <MenuItem key={sec._id} value={sec._id}>
+                                {sec.name}
+                              </MenuItem>
+                            ))}
+                        </TextField>
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          label="Academic Year"
+                          value={toAcademicYear}
+                          onChange={(e) => setToAcademicYear(e.target.value)}
+                          placeholder="e.g. 2026-2027"
+                          InputLabelProps={{ shrink: true }}
+                        />
+                      </Grid>
+                    </Grid>
+                  </Paper>
+                </Grid>
+              )}
+            </Grid>
 
-                  <Button
-                    variant="outlined"
-                    startIcon={<Refresh />}
-                    onClick={fetchHistory}
-                    sx={{ height: 40 }}
-                  >
-                    Refresh
-                  </Button>
-                </Box>
-              </Paper>
+            <Divider sx={{ my: 2.5 }} />
 
-              <TableContainer sx={{ overflowX: 'auto', width: '100%' }}>
-                <Table sx={{ minWidth: 650 }}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Date</TableCell>
-                      <TableCell>Operation</TableCell>
-                      <TableCell>Student</TableCell>
-                      <TableCell>From</TableCell>
-                      <TableCell>To</TableCell>
-                      <TableCell>Performed By</TableCell>
-                      <TableCell>Remarks</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {history.map((record) => (
-                      <TableRow key={record._id}>
-                        <TableCell>
-                          {new Date(record.operationDate).toLocaleDateString()}
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={getOperationTypeLabel(record.operationType)}
-                            color={
-                              record.operationType === 'promote' ? 'success' :
-                              record.operationType === 'transfer' ? 'warning' : 'info'
-                            }
-                            size="small"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          {record.student?.enrollmentNumber || record.student?.rollNumber || '-'}
-                        </TableCell>
-                        <TableCell>
-                          {record.from?.institution?.name || '-'} / {record.from?.class?.name || '-'} / {record.from?.section?.name || '-'}
-                        </TableCell>
-                        <TableCell>
-                          {record.to?.institution?.name || '-'} / {record.to?.class?.name || '-'} / {record.to?.section?.name || '-'}
-                        </TableCell>
-                        <TableCell>
-                          {record.performedBy?.name || '-'}
-                        </TableCell>
-                        <TableCell>
-                          {record.remarks || '-'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} md={8}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Remarks / Exam Reference Note (Optional)"
+                  placeholder="e.g. Promoted after Annual Examination 2026"
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Grid>
+              <Grid item xs={12} md={4} sx={{ display: 'flex', gap: 1.5, justifyContent: { xs: 'stretch', md: 'flex-end' } }}>
+                <Button
+                  variant="outlined"
+                  onClick={() => resetForm()}
+                  disabled={submitting}
+                  sx={{ fontWeight: 700, textTransform: 'none', borderColor: '#cbd5e1', color: '#334155' }}
+                >
+                  Reset
+                </Button>
+                <Button
+                  variant="contained"
+                  onClick={handleSubmit}
+                  disabled={submitting || selectedStudents.length === 0}
+                  startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <CheckCircle />}
+                  sx={{
+                    background: 'linear-gradient(135deg, #e11d48 0%, #9333ea 100%)',
+                    fontWeight: 800,
+                    textTransform: 'none',
+                    px: 3,
+                  }}
+                >
+                  {submitting
+                    ? 'Processing...'
+                    : tabValue === 0
+                    ? `Promote (${selectedStudents.length})`
+                    : tabValue === 1
+                    ? `Transfer (${selectedStudents.length})`
+                    : `Mark Pass Out (${selectedStudents.length})`}
+                </Button>
+              </Grid>
+            </Grid>
+          </Paper>
+        </Box>
+      )}
 
-              {history.length === 0 && (
-                <Box sx={{ textAlign: 'center', py: 4 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    No history found
-                  </Typography>
-                </Box>
+      {/* History Tab */}
+      {tabValue === 3 && (
+        <Box>
+          <Paper elevation={0} sx={{ p: 2.5, mb: 3, borderRadius: 2.5, border: '1px solid #e2e8f0' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+              <Typography variant="subtitle1" fontWeight={800}>
+                History Filters
+              </Typography>
+              {(filterHistoryInstitution || filterOperationType) && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setFilterHistoryInstitution('');
+                    setFilterOperationType('');
+                  }}
+                  sx={{ textTransform: 'none', color: '#e11d48', fontWeight: 700 }}
+                >
+                  Clear Filters
+                </Button>
               )}
             </Box>
-          )}
-        </Paper>
-      </Box>
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} sm={5}>
+                <TextField
+                  fullWidth
+                  select
+                  size="small"
+                  label="Institution"
+                  value={filterHistoryInstitution}
+                  onChange={(e) => setFilterHistoryInstitution(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                  SelectProps={{ displayEmpty: true }}
+                >
+                  <MenuItem value="">All Campuses</MenuItem>
+                  {institutions.map((inst) => (
+                    <MenuItem key={inst._id} value={inst._id}>
+                      {inst.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <TextField
+                  fullWidth
+                  select
+                  size="small"
+                  label="Operation Type"
+                  value={filterOperationType}
+                  onChange={(e) => setFilterOperationType(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                  SelectProps={{ displayEmpty: true }}
+                >
+                  <MenuItem value="">All Operations</MenuItem>
+                  <MenuItem value="promote">Promote</MenuItem>
+                  <MenuItem value="transfer">Transfer</MenuItem>
+                  <MenuItem value="passout">Pass Out</MenuItem>
+                </TextField>
+              </Grid>
+              <Grid item xs={12} sm={3}>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<Refresh />}
+                  onClick={fetchHistory}
+                  sx={{ height: 40, fontWeight: 700, textTransform: 'none', borderColor: '#cbd5e1', color: '#334155' }}
+                >
+                  Refresh History
+                </Button>
+              </Grid>
+            </Grid>
+          </Paper>
+
+          <TableContainer
+            component={Paper}
+            elevation={0}
+            sx={{ borderRadius: 2.5, border: '1px solid #e2e8f0', overflowX: 'auto' }}
+          >
+            <Table size="small" sx={{ minWidth: 720 }}>
+              <TableHead>
+                <TableRow sx={{ bgcolor: '#f8fafc' }}>
+                  <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Operation</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Student</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>From</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>To</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Performed By</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Remarks</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {paginatedHistory.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      No promotion or transfer history found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedHistory.map((record) => (
+                    <TableRow key={record._id} hover>
+                      <TableCell>{new Date(record.operationDate).toLocaleDateString()}</TableCell>
+                      <TableCell>
+                        <Chip
+                          label={getOperationTypeLabel(record.operationType)}
+                          color={
+                            record.operationType === 'promote'
+                              ? 'success'
+                              : record.operationType === 'transfer'
+                              ? 'warning'
+                              : 'info'
+                          }
+                          size="small"
+                          sx={{ fontWeight: 700 }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        {record.student?.personalDetails?.name ||
+                          record.student?.enrollmentNumber ||
+                          record.student?.rollNumber ||
+                          '-'}
+                      </TableCell>
+                      <TableCell>
+                        {record.from?.institution?.name || '-'} / {record.from?.class?.name || '-'} /{' '}
+                        {record.from?.section?.name || '-'}
+                      </TableCell>
+                      <TableCell>
+                        {record.operationType === 'passout'
+                          ? 'Graduated / Pass Out'
+                          : `${record.to?.institution?.name || '-'} / ${record.to?.class?.name || '-'} / ${
+                              record.to?.section?.name || '-'
+                            }`}
+                      </TableCell>
+                      <TableCell>{record.performedBy?.name || '-'}</TableCell>
+                      <TableCell>{record.remarks || '-'}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+            {history.length > 0 && (
+              <TablePagination
+                component="div"
+                count={history.length}
+                page={historyPagination.page}
+                onPageChange={historyPagination.handleChangePage}
+                rowsPerPage={historyPagination.rowsPerPage}
+                onRowsPerPageChange={historyPagination.handleChangeRowsPerPage}
+                rowsPerPageOptions={historyPagination.rowsPerPageOptions}
+                labelRowsPerPage="Rows per page:"
+              />
+            )}
+          </TableContainer>
+        </Box>
+      )}
     </Box>
   );
 };

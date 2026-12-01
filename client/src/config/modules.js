@@ -1,7 +1,6 @@
 import {
   ContactMail,
   PersonAdd,
-  SwapHoriz,
   EventAvailable,
   Payment,
   Assessment,
@@ -54,15 +53,35 @@ export const modules = [
     icon: MenuBook, 
     color: '#764ba2', 
     route: '/classes', 
-    permission: PERMISSIONS.ACADEMIC.VIEW,
+    anyPermissions: [
+      PERMISSIONS.ACADEMIC.VIEW,
+      PERMISSIONS.ACADEMIC.MANAGE,
+      PERMISSIONS.SUBJECTS.VIEW,
+      PERMISSIONS.TEACHER_ALLOCATION.VIEW,
+      PERMISSIONS.TIMETABLE.VIEW,
+    ],
     children: [
       { name: 'Classes', route: '/classes', permission: PERMISSIONS.ACADEMIC.MANAGE },
       { name: 'Sections', route: '/sections', permission: PERMISSIONS.ACADEMIC.MANAGE },
       { name: 'Groups', route: '/groups', permission: PERMISSIONS.ACADEMIC.MANAGE },
+      { name: 'Subjects', route: '/subjects', permission: PERMISSIONS.SUBJECTS.VIEW, fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE] },
+      { name: 'Teacher Allocation', route: '/teacher-allocation', permission: PERMISSIONS.TEACHER_ALLOCATION.VIEW, fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE] },
+      { name: 'Timetable', route: '/timetable', permission: PERMISSIONS.TIMETABLE.VIEW, fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE] },
     ]
   },
-  { name: 'Student Promotion', icon: SwapHoriz, color: '#10b981', route: '/student-promotion', permission: PERMISSIONS.ACADEMIC.MANAGE },
-  { name: 'Attendance', icon: EventAvailable, color: '#4facfe', route: null, permission: PERMISSIONS.ATTENDANCE.VIEW },
+  {
+    name: 'Attendance',
+    icon: EventAvailable,
+    color: '#4facfe',
+    route: '/attendance',
+    anyPermissions: [
+      PERMISSIONS.ATTENDANCE.VIEW,
+      PERMISSIONS.ATTENDANCE.MARK,
+      PERMISSIONS.ATTENDANCE.REGISTER,
+      PERMISSIONS.ATTENDANCE.OVERVIEW,
+    ],
+    fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE]
+  },
   { 
     name: 'Fee Management', 
     icon: Payment, 
@@ -81,7 +100,47 @@ export const modules = [
       { name: 'Reports', route: '/fee-management?tab=reports', permission: PERMISSIONS.FEES.REPORT },
     ]
   },
-  { name: 'Results', icon: Assessment, color: '#feca57', route: '/results', permission: PERMISSIONS.RESULTS.VIEW },
+  {
+    name: 'Examinations',
+    icon: Assessment,
+    color: '#e11d48',
+    route: '/examinations',
+    anyPermissions: [
+      PERMISSIONS.EXAMINATIONS.VIEW_EXAMS,
+      PERMISSIONS.EXAMINATIONS.MANAGE_EXAMS,
+      PERMISSIONS.EXAMINATIONS.ENTER_MARKS,
+      PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS,
+      PERMISSIONS.EXAMINATIONS.MANAGE_GRADES,
+      PERMISSIONS.EXAMINATIONS.PROMOTE_STUDENTS,
+    ],
+    fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE],
+    children: [
+      {
+        name: 'Exams & Grading',
+        route: '/examinations',
+        anyPermissions: [PERMISSIONS.EXAMINATIONS.VIEW_EXAMS, PERMISSIONS.EXAMINATIONS.MANAGE_EXAMS, PERMISSIONS.EXAMINATIONS.MANAGE_GRADES],
+        fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE]
+      },
+      {
+        name: 'Bulk Marks Entry',
+        route: '/examinations/marks-entry',
+        permission: PERMISSIONS.EXAMINATIONS.ENTER_MARKS,
+        fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE]
+      },
+      {
+        name: 'Report Cards & Gazette',
+        route: '/examinations/report-cards',
+        permission: PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS,
+        fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE]
+      },
+      {
+        name: 'Student Promotion',
+        route: '/student-promotion',
+        permission: PERMISSIONS.EXAMINATIONS.PROMOTE_STUDENTS,
+        fallbackPermissions: [PERMISSIONS.ACADEMIC.MANAGE]
+      },
+    ]
+  },
   { name: 'Complaints', icon: Report, color: '#ee5a6f', route: null },
   
   { name: 'HR Management', icon: People, color: '#667eea', route: null },
@@ -120,33 +179,54 @@ export const getAvailableModules = () => {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const userRole = user.role || '';
   const userPermissions = user.permissions || ROLE_PERMISSIONS[userRole] || [];
+  const isCustomUser = Boolean(user.useCustomPermissions);
 
-  const hasPermission = (permission) => {
+  const hasPermission = (permission, fallbackPermissions = []) => {
     if (!permission) return true;
     if (userPermissions.includes('*')) return true;
-    return userPermissions.includes(permission);
+    if (userPermissions.includes(permission)) return true;
+    if (!isCustomUser && Array.isArray(fallbackPermissions)) {
+      return fallbackPermissions.some(p => userPermissions.includes(p));
+    }
+    return false;
   };
 
-  return modules.filter(module => {
-    if (module.route === null) return false;
-    if (module.superAdminOnly && userRole !== USER_ROLES.SUPER_ADMIN) return false;
-    
-    // Check module level permission
-    if (!hasPermission(module.permission)) return false;
-
-    // If module has children, filter them too
-    if (module.children) {
-      module.children = module.children.filter(child => {
-        if (child.superAdminOnly && userRole !== USER_ROLES.SUPER_ADMIN) return false;
-        return hasPermission(child.permission);
-      });
-      // If no children left after filtering, hide the whole module? 
-      // Depends on if the parent has its own route.
-      if (module.children.length === 0 && !module.route) return false;
+  const hasAny = (perms = [], fallbackPermissions = []) => {
+    if (userPermissions.includes('*')) return true;
+    if (perms.some(p => userPermissions.includes(p))) return true;
+    if (!isCustomUser && Array.isArray(fallbackPermissions)) {
+      return fallbackPermissions.some(p => userPermissions.includes(p));
     }
+    return false;
+  };
 
-    return true;
-  });
+  return modules
+    .map(m => (m.children ? { ...m, children: [...m.children] } : { ...m }))
+    .filter(module => {
+      if (module.route === null) return false;
+      if (module.superAdminOnly && userRole !== USER_ROLES.SUPER_ADMIN) return false;
+      
+      // Check module level permission
+      if (module.anyPermissions) {
+        if (!hasAny(module.anyPermissions, module.fallbackPermissions)) return false;
+      } else if (!hasPermission(module.permission, module.fallbackPermissions)) {
+        return false;
+      }
+
+      // If module has children, filter them too
+      if (module.children) {
+        module.children = module.children.filter(child => {
+          if (child.superAdminOnly && userRole !== USER_ROLES.SUPER_ADMIN) return false;
+          if (child.anyPermissions) {
+            return hasAny(child.anyPermissions, child.fallbackPermissions);
+          }
+          return hasPermission(child.permission, child.fallbackPermissions);
+        });
+        if (module.children.length === 0) return false;
+      }
+
+      return true;
+    });
 };
 
 /**

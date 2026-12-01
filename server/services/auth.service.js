@@ -84,9 +84,14 @@ class AuthService {
     // Generate token
     const token = this.generateToken(user._id);
 
-    // Fetch permissions for the role
-    const roleDoc = await Role.findOne({ name: user.role, isActive: true });
-    const permissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[user.role] || []);
+    // Fetch permissions (prefer per-user custom permissions if enabled)
+    let permissions;
+    if (user.useCustomPermissions && Array.isArray(user.customPermissions)) {
+      permissions = user.customPermissions;
+    } else {
+      const roleDoc = await Role.findOne({ name: user.role, isActive: true });
+      permissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[user.role] || []);
+    }
 
     const isDev = (user.email || '').trim().toLowerCase() === 'harisnaseer3@gmail.com';
 
@@ -98,6 +103,7 @@ class AuthService {
         role: user.role,
         institution: user.institution,
         isDeveloper: isDev,
+        useCustomPermissions: Boolean(user.useCustomPermissions),
         permissions
       },
       token
@@ -116,12 +122,18 @@ class AuthService {
       throw new ApiError(404, 'User not found');
     }
 
-    // Fetch permissions
-    const roleDoc = await Role.findOne({ name: user.role, isActive: true });
-    const permissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[user.role] || []);
+    // Fetch permissions (prefer per-user custom permissions if enabled)
+    let permissions;
+    if (user.useCustomPermissions && Array.isArray(user.customPermissions)) {
+      permissions = user.customPermissions;
+    } else {
+      const roleDoc = await Role.findOne({ name: user.role, isActive: true });
+      permissions = roleDoc ? roleDoc.permissions : (ROLE_PERMISSIONS[user.role] || []);
+    }
 
     const userObj = user.toObject();
     userObj.isDeveloper = (user.email || '').trim().toLowerCase() === 'harisnaseer3@gmail.com';
+    userObj.useCustomPermissions = Boolean(user.useCustomPermissions);
     userObj.permissions = permissions;
 
     return userObj;

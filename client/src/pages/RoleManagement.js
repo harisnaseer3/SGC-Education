@@ -46,7 +46,10 @@ import {
   Assessment,
   Settings,
   BarChart,
-  EventAvailable
+  EventAvailable,
+  MenuBook,
+  Schedule,
+  SupervisorAccount
 } from '@mui/icons-material';
 import axios from 'axios';
 import { getApiUrl } from '../config/api';
@@ -187,10 +190,13 @@ const RoleManagement = () => {
     ORGANIZATIONS: { icon: <Business sx={{ fontSize: 18 }} />, color: '#8b5cf6', label: 'Organizations' },
     ACADEMIC: { icon: <School sx={{ fontSize: 18 }} />, color: '#f59e0b', label: 'Academic Setup' },
     FEES: { icon: <Payment sx={{ fontSize: 18 }} />, color: '#14b8a6', label: 'Fee Management' },
-    RESULTS: { icon: <Assessment sx={{ fontSize: 18 }} />, color: '#ec4899', label: 'Results' },
     SYSTEM: { icon: <Settings sx={{ fontSize: 18 }} />, color: '#64748b', label: 'System Settings' },
     REPORTS: { icon: <BarChart sx={{ fontSize: 18 }} />, color: '#84cc16', label: 'Reports' },
     ATTENDANCE: { icon: <EventAvailable sx={{ fontSize: 18 }} />, color: '#f97316', label: 'Attendance' },
+    SUBJECTS: { icon: <MenuBook sx={{ fontSize: 18 }} />, color: '#0ea5e9', label: 'Subjects' },
+    TEACHER_ALLOCATION: { icon: <SupervisorAccount sx={{ fontSize: 18 }} />, color: '#8b5cf6', label: 'Teacher Allocation' },
+    TIMETABLE: { icon: <Schedule sx={{ fontSize: 18 }} />, color: '#10b981', label: 'Class Timetable' },
+    EXAMINATIONS: { icon: <Assessment sx={{ fontSize: 18 }} />, color: '#e11d48', label: 'Examinations & DMCs' },
   };
 
   const handleGroupToggle = (groupPerms) => {

@@ -28,13 +28,18 @@ import Calendar from './pages/Calendar';
 import Messages from './pages/Messages';
 import Performance from './pages/Performance';
 import StudentPromotion from './pages/StudentPromotion';
-import Results from './pages/Results';
-import ResultForm from './pages/ResultForm';
 import BackupManagement from './pages/BackupManagement';
 import RoleManagement from './pages/RoleManagement';
 import BankAccounts from './pages/BankAccounts';
 import ActivityLogs from './pages/ActivityLogs';
 import FinanceDashboard from './pages/FinanceDashboard';
+import Attendance from './pages/Attendance';
+import Subjects from './pages/Subjects';
+import TeacherAllocation from './pages/TeacherAllocation';
+import Timetable from './pages/Timetable';
+import ExamsManagement from './pages/ExamsManagement';
+import BulkMarksEntry from './pages/BulkMarksEntry';
+import ReportCards from './pages/ReportCards';
 import usePermissions from './hooks/usePermissions';
 import { PERMISSIONS } from './utils/constants';
 
@@ -68,10 +73,10 @@ const theme = createTheme({
 
 
 // Protected Route Component with automatic TopBar and Sidebar
-const ProtectedRoute = ({ children, title, permission }) => {
+const ProtectedRoute = ({ children, title, permission, fallbackPermissions = [] }) => {
   const token = localStorage.getItem('token');
   const location = useLocation();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, hasGranularPermission } = usePermissions();
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(
     localStorage.getItem('sidebarCollapsed') === 'true'
   );
@@ -97,6 +102,9 @@ const ProtectedRoute = ({ children, title, permission }) => {
       '/classes': 'Classes',
       '/sections': 'Sections',
       '/groups': 'Groups',
+      '/subjects': 'Subjects',
+      '/teacher-allocation': 'Teacher Allocation',
+      '/timetable': 'Class Timetable',
       '/admissions': 'Admissions',
       '/users': 'Users',
       '/fee-management': 'Fee Management',
@@ -104,7 +112,10 @@ const ProtectedRoute = ({ children, title, permission }) => {
       '/messages': 'Messages',
       '/performance': 'Performance',
       '/student-promotion': 'Student Promotion',
-      '/results': 'Results',
+      '/attendance': 'Attendance',
+      '/examinations': 'Exams & Grading Setup',
+      '/examinations/marks-entry': 'Bulk Marks Entry',
+      '/examinations/report-cards': 'Report Cards & Gazette',
       '/backup-management': 'Backup Management',
       '/bank-accounts': 'Bank Accounts',
       '/activity-logs': 'Activity Logs',
@@ -120,7 +131,6 @@ const ProtectedRoute = ({ children, title, permission }) => {
       if (path.includes('/groups')) return 'Edit Group';
       if (path.includes('/admissions')) return 'Edit Admission';
       if (path.includes('/users')) return 'Edit User';
-      if (path.includes('/results')) return 'Edit Result';
     }
     
     // Check for new routes
@@ -132,7 +142,6 @@ const ProtectedRoute = ({ children, title, permission }) => {
       if (path.includes('/groups')) return 'Create Group';
       if (path.includes('/admissions')) return 'New Admission';
       if (path.includes('/users')) return 'Create User';
-      if (path.includes('/results')) return 'Create Result';
     }
     
     return titleMap[path] || 'SGC Education';
@@ -143,7 +152,7 @@ const ProtectedRoute = ({ children, title, permission }) => {
   }
 
   // Check for granular permission
-  if (permission && !hasPermission(permission)) {
+  if (permission && !hasGranularPermission(permission, fallbackPermissions)) {
     // If user lacks permission for dashboard itself, redirect to profile to prevent loop
     if (!hasPermission(PERMISSIONS.DASHBOARD.VIEW)) {
       return <Navigate to="/profile" />;
@@ -486,32 +495,97 @@ function App() {
           <Route
             path="/student-promotion"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute
+                permission={PERMISSIONS.EXAMINATIONS.PROMOTE_STUDENTS}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
                 <StudentPromotion />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/results"
+            path="/attendance"
             element={
-              <ProtectedRoute>
-                <Results />
+              <ProtectedRoute
+                permission={[
+                  PERMISSIONS.ATTENDANCE.VIEW,
+                  PERMISSIONS.ATTENDANCE.MARK,
+                  PERMISSIONS.ATTENDANCE.REGISTER,
+                  PERMISSIONS.ATTENDANCE.OVERVIEW,
+                ]}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <Attendance />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/results/new"
+            path="/subjects"
             element={
-              <ProtectedRoute>
-                <ResultForm />
+              <ProtectedRoute
+                permission={PERMISSIONS.SUBJECTS.VIEW}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <Subjects />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/results/edit/:id"
+            path="/teacher-allocation"
             element={
-              <ProtectedRoute>
-                <ResultForm />
+              <ProtectedRoute
+                permission={PERMISSIONS.TEACHER_ALLOCATION.VIEW}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <TeacherAllocation />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/timetable"
+            element={
+              <ProtectedRoute
+                permission={PERMISSIONS.TIMETABLE.VIEW}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <Timetable />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/examinations"
+            element={
+              <ProtectedRoute
+                permission={[
+                  PERMISSIONS.EXAMINATIONS.VIEW_EXAMS,
+                  PERMISSIONS.EXAMINATIONS.MANAGE_EXAMS,
+                  PERMISSIONS.EXAMINATIONS.MANAGE_GRADES,
+                ]}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <ExamsManagement />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/examinations/marks-entry"
+            element={
+              <ProtectedRoute
+                permission={PERMISSIONS.EXAMINATIONS.ENTER_MARKS}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <BulkMarksEntry />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/examinations/report-cards"
+            element={
+              <ProtectedRoute
+                permission={PERMISSIONS.EXAMINATIONS.VIEW_REPORT_CARDS}
+                fallbackPermissions={[PERMISSIONS.ACADEMIC.MANAGE]}
+              >
+                <ReportCards />
               </ProtectedRoute>
             }
           />

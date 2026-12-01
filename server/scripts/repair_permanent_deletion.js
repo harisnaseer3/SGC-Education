@@ -11,7 +11,7 @@ const StudentFee = require('../models/StudentFee');
 const FeeVoucher = require('../models/FeeVoucher');
 const FeePayment = require('../models/FeePayment');
 const StudentPromotion = require('../models/StudentPromotion');
-const Result = require('../models/Result');
+const ExamMark = require('../models/ExamMark');
 const User = require('../models/User');
 
 const repairPermanentDeletion = async () => {
@@ -46,7 +46,7 @@ const repairPermanentDeletion = async () => {
             await FeeVoucher.deleteMany({ student: studentId });
             await FeePayment.deleteMany({ student: studentId });
             await StudentPromotion.deleteMany({ student: studentId });
-            await Result.deleteMany({ student: studentId });
+            await ExamMark.deleteMany({ student: studentId });
 
             // Delete User if exists
             if (student.user) {

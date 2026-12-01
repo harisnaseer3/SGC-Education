@@ -6,13 +6,16 @@ const {
   getAllPromotions
 } = require('../../controllers/studentPromotion.controller');
 const { authenticate } = require('../../middleware/auth.middleware');
-const { authorize } = require('../../middleware/rbac.middleware');
+const { hasGranularPermission } = require('../../middleware/rbac.middleware');
+const { PERMISSIONS } = require('../../utils/constants');
 
 // All routes require authentication
 router.use(authenticate);
 
-// All routes require admin or super_admin role
-router.use(authorize('admin', 'super_admin'));
+// Require granular student promotion permission (fallback to academic:manage for non-custom roles)
+router.use(
+  hasGranularPermission(PERMISSIONS.EXAMINATIONS.PROMOTE_STUDENTS, [PERMISSIONS.ACADEMIC.MANAGE])
+);
 
 router.post('/', processStudentOperation);
 router.get('/', getAllPromotions);

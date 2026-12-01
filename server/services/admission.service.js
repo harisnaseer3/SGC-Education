@@ -13,7 +13,8 @@ const StudentPromotion = require('../models/StudentPromotion');
 const StudentFee = require('../models/StudentFee');
 const FeeVoucher = require('../models/FeeVoucher');
 const FeePayment = require('../models/FeePayment');
-const Result = require('../models/Result');
+const ExamMark = require('../models/ExamMark');
+const Attendance = require('../models/Attendance');
 
 const getInstitutionId = (user) => {
   if (!user || !user.institution) return null;
@@ -622,8 +623,9 @@ class AdmissionService {
           // Delete Student Promotions
           await StudentPromotion.deleteMany({ student: studentId });
 
-          // Delete Results
-          await Result.deleteMany({ student: studentId });
+          // Delete Exam Marks & Attendance
+          await ExamMark.deleteMany({ student: studentId });
+          await Attendance.deleteMany({ student: studentId });
 
           // Delete User Account if linked
           if (student.user) {
