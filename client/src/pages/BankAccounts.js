@@ -67,7 +67,7 @@ const BankAccounts = () => {
     try {
       setLoading(true);
       const response = await axios.get(`${API_URL}/bank-accounts`, createAxiosConfig({
-        params: { isActive: undefined } // Fetch all, active and inactive
+        params: { isActive: 'all' } // Fetch all, active and inactive
       }));
       setBankAccounts(response.data.data);
     } catch (error) {
@@ -187,13 +187,13 @@ const BankAccounts = () => {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+                <TableCell colSpan={8} align="center" sx={{ py: 3 }}>
                   <CircularProgress />
                 </TableCell>
               </TableRow>
             ) : bankAccounts.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+                <TableCell colSpan={8} align="center" sx={{ py: 3 }}>
                   <Typography color="textSecondary">No bank accounts found</Typography>
                 </TableCell>
               </TableRow>

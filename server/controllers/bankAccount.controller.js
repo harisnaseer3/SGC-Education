@@ -19,7 +19,9 @@ exports.getBankAccounts = async (req, res, next) => {
       query.institutions = req.query.institution;
     }
 
-    if (req.query.isActive !== undefined) {
+    if (req.query.isActive === 'all') {
+      // Return both active and inactive accounts
+    } else if (req.query.isActive !== undefined) {
       query.isActive = req.query.isActive === 'true';
     } else {
       // By default, return only active accounts unless specified

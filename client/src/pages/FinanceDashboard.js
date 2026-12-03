@@ -586,9 +586,7 @@ const FinanceDashboard = () => {
       const vouchers = c.vouchers !== undefined ? c.vouchers : Math.max(0, (c.feesGenerated || 0) - (c.previousReceivable || 0));
       const grandTotal = c.grandTotal ?? (vouchers + arrears);
       const received = getCampusReceived(c);
-      const balance = c.balance !== undefined && c.balance !== null
-        ? c.balance
-        : (c.outstandingDues ?? Math.max(0, grandTotal - (c.feesCollected || 0)));
+      const balance = grandTotal - received;
 
       totalStudents += students;
       totalVouchers += vouchers;
@@ -749,12 +747,25 @@ const FinanceDashboard = () => {
     return shortName || last3 || bankName || '-';
   };
 
+  const [printTarget, setPrintTarget] = useState('all');
+
+  useEffect(() => {
+    const onAfterPrint = () => setPrintTarget('all');
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
+  const triggerPrint = (target) => {
+    setPrintTarget(target);
+    setTimeout(() => window.print(), 100);
+  };
+
   const handlePrintFinancialReport = () => {
-    window.print();
+    triggerPrint('financial');
   };
 
   const handlePrintAdmissionRegister = () => {
-    window.print();
+    triggerPrint('admissions');
   };
 
   const handleExportBanksStatementReport = () => {
@@ -1411,22 +1422,48 @@ const FinanceDashboard = () => {
               return sum + (c.grandTotal ?? (v + arr));
             }, 0);
             const finReceivedGrand = displayCampuses.reduce((sum, c) => sum + getCampusReceived(c), 0);
-            const finBalanceGrand = displayCampuses.reduce((sum, c) => {
-              const b = c.balance !== undefined && c.balance !== null
-                ? c.balance
-                : (c.outstandingDues ?? Math.max(0, (c.grandTotal || 0) - (c.feesCollected || 0)));
-              return sum + b;
-            }, 0);
+            const finBalanceGrand = finGrandTotalGrand - finReceivedGrand;
 
             return (
               <Box sx={{ mb: 4 }}>
                 <style>{`
                   @media print {
+                    html, body, #root, main {
+                      height: auto !important;
+                      min-height: 0 !important;
+                      margin: 0 !important;
+                      padding: 0 !important;
+                      width: 100% !important;
+                      max-width: 100% !important;
+                      overflow: visible !important;
+                    }
+                    .MuiDrawer-root, .MuiAppBar-root, header, nav, aside {
+                      display: none !important;
+                    }
                     body * { visibility: hidden !important; }
-                    #admission-register-printable, #admission-register-printable *,
-                    #banks-statement-printable, #banks-statement-printable *,
-                    #campus-financial-printable, #campus-financial-printable * { visibility: visible !important; }
-                    #admission-register-printable, #banks-statement-printable, #campus-financial-printable { position: absolute; left: 0; top: 0; width: 100%; border: none !important; box-shadow: none !important; }
+                    #finance-reports-print-root, #finance-reports-print-root * { visibility: visible !important; }
+                    #finance-reports-print-root {
+                      position: absolute !important;
+                      left: 0 !important;
+                      top: 0 !important;
+                      width: 100% !important;
+                      display: block !important;
+                    }
+                    #admission-register-printable, #banks-statement-printable, #campus-financial-printable {
+                      position: static !important;
+                      width: 100% !important;
+                      border: none !important;
+                      box-shadow: none !important;
+                      padding: 12px 0 !important;
+                      margin: 0 !important;
+                      break-inside: avoid;
+                      page-break-inside: avoid;
+                    }
+                    .print-page-break {
+                      break-before: page !important;
+                      page-break-before: always !important;
+                    }
+                    .print-only-header { display: block !important; }
                     .no-print { display: none !important; }
                   }
                 `}</style>
@@ -1464,13 +1501,36 @@ const FinanceDashboard = () => {
                     <Tab icon={<AccountBalance sx={{ fontSize: 18 }} />} iconPosition="start" label="Banks Statement Report" value="banks" />
                     <Tab icon={<TableChart sx={{ fontSize: 18 }} />} iconPosition="start" label="View All Reports" value="both" />
                   </Tabs>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<Print />}
+                    onClick={() => {
+                      if (activeReportTab !== 'both') {
+                        setActiveReportTab('both');
+                      }
+                      triggerPrint('all');
+                    }}
+                    sx={{
+                      background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+                      borderRadius: 2.5,
+                      textTransform: 'none',
+                      fontWeight: 700,
+                      px: 2.5,
+                      py: 1,
+                      boxShadow: '0 4px 12px rgba(99, 102, 241, 0.25)',
+                    }}
+                  >
+                    Print All Reports
+                  </Button>
                 </Box>
 
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%', maxWidth: '100%' }}>
+                <Box id="finance-reports-print-root" sx={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%', maxWidth: '100%' }}>
                   {/* Table 1: Admission Register Report */}
                   {(activeReportTab === 'admissions' || activeReportTab === 'both') && (
                     <Paper 
                       id="admission-register-printable"
+                      className={printTarget !== 'all' && printTarget !== 'admissions' ? 'no-print' : ''}
                       elevation={0} 
                       sx={{ 
                         width: '100%',
@@ -1484,7 +1544,12 @@ const FinanceDashboard = () => {
                         pb: 3
                       }}
                     >
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+                      <Box className="print-only-header" sx={{ display: 'none', textAlign: 'center', mb: 2, pb: 1, borderBottom: '2px solid #0f172a' }}>
+                        <Typography variant="h6" fontWeight={800} color="#0f172a">
+                          Admission Register Report
+                        </Typography>
+                      </Box>
+                      <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 3 }}>
                         <Box>
                           <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#8b5cf6', borderRadius: 1 }} />
@@ -1665,6 +1730,7 @@ const FinanceDashboard = () => {
                   {(activeReportTab === 'financial' || activeReportTab === 'both') && (
                     <Paper 
                       id="campus-financial-printable"
+                      className={`${activeReportTab === 'both' && printTarget === 'all' ? 'print-page-break ' : ''}${printTarget !== 'all' && printTarget !== 'financial' ? 'no-print' : ''}`}
                       elevation={0} 
                       sx={{ 
                         width: '100%',
@@ -1678,7 +1744,7 @@ const FinanceDashboard = () => {
                         boxShadow: '0 4px 20px rgba(0,0,0,0.02)' 
                       }}
                     >
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+                      <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
                         <Box>
                           <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#6366f1', borderRadius: 1 }} />
@@ -1902,9 +1968,7 @@ const FinanceDashboard = () => {
                                 const vouchers = campus.vouchers !== undefined ? campus.vouchers : Math.max(0, (campus.feesGenerated || 0) - (campus.previousReceivable || 0));
                                 const grandTotal = campus.grandTotal ?? (vouchers + arrears);
                                 const received = getCampusReceived(campus);
-                                const balance = campus.balance !== undefined && campus.balance !== null
-                                  ? campus.balance
-                                  : (campus.outstandingDues ?? Math.max(0, grandTotal - (campus.feesCollected || 0)));
+                                const balance = grandTotal - received;
 
                                 return (
                                   <tr 
@@ -1992,6 +2056,7 @@ const FinanceDashboard = () => {
                   {(activeReportTab === 'banks' || activeReportTab === 'both') && (
                     <Paper 
                       id="banks-statement-printable"
+                      className={`${activeReportTab === 'both' && printTarget === 'all' ? 'print-page-break ' : ''}${printTarget !== 'all' && printTarget !== 'banks' ? 'no-print' : ''}`}
                       elevation={0} 
                       sx={{ 
                         width: '100%',
@@ -2006,7 +2071,7 @@ const FinanceDashboard = () => {
                       }}
                     >
                       {/* Header & Controls */}
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+                      <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
                         <Box>
                           <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#0ea5e9', borderRadius: 1 }} />
@@ -2065,7 +2130,7 @@ const FinanceDashboard = () => {
                               variant="outlined"
                               size="small"
                               startIcon={<Print />}
-                              onClick={() => window.print()}
+                              onClick={() => triggerPrint('banks')}
                               sx={{
                                 borderRadius: 2.5,
                                 textTransform: 'none',
