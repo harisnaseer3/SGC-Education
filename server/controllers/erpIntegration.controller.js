@@ -482,9 +482,118 @@ const getFullSummary = asyncHandler(async (req, res) => {
   });
 });
 
+const dashboardController = require('./dashboard.controller');
+
+/**
+ * @desc    Get All Campus Receivable Report (matches Finance Dashboard)
+ * @route   GET /api/v1/erp/receivable-report
+ * @query   filterType ('month' | 'date'), month ('MM-YYYY' or 'YYYY-MM'), startDate ('YYYY-MM-DD'), endDate ('YYYY-MM-DD'), institution, organization
+ * @access  Private (ERP API Key)
+ */
+const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
+  const { filterType, month, startDate, endDate, institution, organization } = req.query;
+
+  // Normalize YYYY-MM to M-YYYY if provided
+  let normalizedMonth = month;
+  if (month && /^\d{4}-\d{1,2}$/.test(month)) {
+    const [y, m] = month.split('-');
+    normalizedMonth = `${parseInt(m, 10)}-${y}`;
+  }
+
+  const resolvedFilterType = filterType || (startDate || endDate ? 'date' : 'month');
+  const query = {};
+  if (resolvedFilterType === 'date') {
+    if (startDate) query.startDate = startDate;
+    if (endDate) query.endDate = endDate;
+  } else {
+    query.month = normalizedMonth || 'currentMonth';
+  }
+  if (institution) query.institution = institution;
+  if (organization) query.organization = organization;
+
+  const mockReq = {
+    ...req,
+    user: { role: 'super_admin' },
+    query,
+  };
+
+  let capturedPayload = null;
+  const mockRes = {
+    status() {
+      return this;
+    },
+    json(payload) {
+      capturedPayload = payload;
+      return this;
+    },
+  };
+
+  await dashboardController.getFinanceManagerStats(mockReq, mockRes, next);
+
+  if (!capturedPayload || !capturedPayload.success) {
+    return;
+  }
+
+  const rawCampuses = capturedPayload.data?.campuses || [];
+  const campuses = rawCampuses.map((c, idx) => {
+    const noOfStudents = c.activeStudents ?? c.enrolled ?? c.totalStudents ?? 0;
+    const arrears = c.arrears ?? c.previousReceivable ?? 0;
+    const vouchers = c.vouchers !== undefined
+      ? c.vouchers
+      : Math.max(0, (c.feesGenerated || 0) - (c.previousReceivable || 0));
+    const grandTotal = c.grandTotal ?? (vouchers + arrears);
+    const received = c.received ?? c.feesCollected ?? 0;
+    const balance = grandTotal - received;
+
+    return {
+      sNo: idx + 1,
+      _id: c._id,
+      code: c.code || '',
+      name: c.name || '',
+      noOfStudents,
+      vouchers,
+      arrears,
+      grandTotal,
+      received,
+      balance,
+    };
+  });
+
+  const totals = campuses.reduce(
+    (acc, c) => {
+      acc.noOfStudents += c.noOfStudents;
+      acc.vouchers += c.vouchers;
+      acc.arrears += c.arrears;
+      acc.grandTotal += c.grandTotal;
+      acc.received += c.received;
+      acc.balance += c.balance;
+      return acc;
+    },
+    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, balance: 0 }
+  );
+
+  res.status(200).json({
+    success: true,
+    filters: {
+      filterType: resolvedFilterType,
+      month: query.month || null,
+      startDate: query.startDate || null,
+      endDate: query.endDate || null,
+      institution: institution || null,
+      organization: organization || null,
+    },
+    data: {
+      campusesCount: campuses.length,
+      campuses,
+      totals,
+    },
+  });
+});
+
 module.exports = {
   getCollections,
   getCampusBreakdown,
   getDailyCollection,
-  getFullSummary
+  getFullSummary,
+  getCampusReceivableReport
 };

@@ -24,4 +24,7 @@ router.get('/campus-breakdown', erpController.getCampusBreakdown);
 // Get daily collection history for ERP charts
 router.get('/daily-collection', erpController.getDailyCollection);
 
+// Get All Campus Receivable Report (with Billing Month & Payment Date filters)
+router.get('/receivable-report', erpController.getCampusReceivableReport);
+
 module.exports = router;
