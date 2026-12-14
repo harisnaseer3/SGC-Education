@@ -483,6 +483,10 @@ const getFullSummary = asyncHandler(async (req, res) => {
 });
 
 const dashboardController = require('./dashboard.controller');
+const FeeVoucher = require('../models/FeeVoucher');
+const FeeHead = require('../models/FeeHead');
+const BankAccount = require('../models/BankAccount');
+const StudentDiscount = require('../models/StudentDiscount');
 
 /**
  * @desc    Get All Campus Receivable Report (matches Finance Dashboard)
@@ -590,10 +594,471 @@ const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
   });
 });
 
+/**
+ * Shared helpers for Tovus ERP read-only sync endpoints
+ */
+const parseErpPagination = (req) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 500));
+  return { page, limit, skip: (page - 1) * limit };
+};
+
+const parseUpdatedSinceDate = (req) => {
+  if (!req.query.updatedSince) return null;
+  const parsed = new Date(req.query.updatedSince);
+  return isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const resolveErpInstitutionId = async (req) => {
+  if (req.query.institution && mongoose.Types.ObjectId.isValid(req.query.institution)) {
+    return req.query.institution;
+  }
+  if (req.query.campusCode) {
+    const inst = await Institution.findOne({ code: String(req.query.campusCode).trim() }).select('_id').lean();
+    return inst ? inst._id : 'NONE';
+  }
+  return null;
+};
+
+const mapPaymentModeForErp = (method) => {
+  if (method === 'cash') return 'cash';
+  if (method === 'cheque') return 'cheque';
+  if (method === 'online' || method === 'upi' || method === 'card') return 'online';
+  return 'bank';
+};
+
+/**
+ * @desc    1. FEE VOUCHERS (bills): one row per voucher
+ * @route   GET /api/v1/erp/fee-vouchers
+ * @access  Private (ERP API Key)
+ */
+const getErpFeeVouchers = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = parseErpPagination(req);
+  const updatedSince = parseUpdatedSinceDate(req);
+  const instId = await resolveErpInstitutionId(req);
+
+  if (instId === 'NONE') {
+    return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
+  }
+
+  const query = {};
+  if (instId) query.institution = instId;
+  if (updatedSince) query.updatedAt = { $gte: updatedSince };
+
+  const [total, vouchers] = await Promise.all([
+    FeeVoucher.countDocuments(query),
+    FeeVoucher.find(query)
+      .populate('student', 'personalDetails.name rollNumber enrollmentNumber')
+      .populate('institution', 'code name')
+      .populate('items.feeHead', 'name glAccount')
+      .sort({ updatedAt: 1, _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  const data = vouchers.map((v) => {
+    const feeHeads = (v.items || []).map((item) => ({
+      feeHeadId: String(item.feeHead?._id || item.feeHead || ''),
+      code: item.feeHead?.glAccount || String(item.feeHead?._id || item.feeHead || ''),
+      head: item.feeHead?.name || 'Fee',
+      amount: Number(item.finalAmount || 0),
+    }));
+    const discount = (v.items || []).reduce((sum, item) => sum + Number(item.discountAmount || 0), 0);
+    const statusMap = {
+      generated: 'unpaid',
+      partial: 'partial',
+      paid: 'paid',
+      cancelled: 'cancelled',
+    };
+    const isCancelled = v.status === 'cancelled';
+
+    return {
+      voucherId: String(v._id),
+      voucherNumber: v.voucherNumber,
+      studentId: String(v.student?._id || v.student || ''),
+      studentName: v.student?.personalDetails?.name || '',
+      campusCode: v.institution?.code || '',
+      issueDate: (v.generatedAt || v.createdAt) ? new Date(v.generatedAt || v.createdAt).toISOString() : null,
+      dueDate: v.dueDate ? new Date(v.dueDate).toISOString() : null,
+      feeMonth: `${v.year}-${String(v.month).padStart(2, '0')}`,
+      feeHeads,
+      discount,
+      amount: Number(v.currentMonthAmount || 0),
+      arrears: Number(v.arrearsBroughtForward || 0),
+      status: statusMap[v.status] || 'unpaid',
+      cancelledAt: isCancelled && v.updatedAt ? new Date(v.updatedAt).toISOString() : null,
+      cancelReason: isCancelled ? (v.cancelReason || 'Voucher cancelled') : null,
+      createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
+      updatedAt: v.updatedAt ? new Date(v.updatedAt).toISOString() : null,
+    };
+  });
+
+  res.status(200).json({
+    success: true,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+    data,
+  });
+});
+
+/**
+ * @desc    2. PAYMENTS RECEIVED: one row per payment
+ * @route   GET /api/v1/erp/fee-payments
+ * @access  Private (ERP API Key)
+ */
+const getErpFeePayments = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = parseErpPagination(req);
+  const updatedSince = parseUpdatedSinceDate(req);
+  const instId = await resolveErpInstitutionId(req);
+
+  if (instId === 'NONE') {
+    return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
+  }
+
+  const query = {};
+  if (instId) query.institution = instId;
+  if (updatedSince) query.updatedAt = { $gte: updatedSince };
+
+  const [total, payments] = await Promise.all([
+    FeePayment.countDocuments(query),
+    FeePayment.find(query)
+      .populate('institution', 'code name')
+      .populate('bankAccount', 'bankName accountNumber accountTitle')
+      .populate({
+        path: 'studentFee',
+        select: 'feeHead',
+        populate: { path: 'feeHead', select: 'name' },
+      })
+      .sort({ updatedAt: 1, _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  const data = payments.map((p) => {
+    const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
+    const isFine = headName.includes('fine');
+    const amt = Number(p.amount || 0);
+    // Only failed/bounced/mistaken payments are 'reversed'; real refunds stay 'active' here and appear in /fee-adjustments
+    const isReversed = p.status === 'failed';
+    const hasVoucher = Boolean(p.voucherNumber);
+    const allocatedAmt = isFine ? 0 : (hasVoucher ? amt : 0);
+    const unallocatedAmount = !isFine && !hasVoucher ? amt : 0;
+
+    return {
+      paymentId: p.receiptNumber || String(p._id),
+      internalId: String(p._id),
+      voucherNumbers: hasVoucher
+        ? [{ voucherNumber: p.voucherNumber, amount: allocatedAmt }]
+        : [],
+      studentId: String(p.student || ''),
+      campusCode: p.institution?.code || '',
+      amount: amt,
+      unallocatedAmount,
+      receivedDate: p.paymentDate ? new Date(p.paymentDate).toISOString() : null,
+      mode: mapPaymentModeForErp(p.paymentMethod),
+      bankName: p.bankAccount?.bankName || p.bankName || null,
+      bankAccountNumber: p.bankAccount?.accountNumber || null,
+      bankReference: p.transactionId || p.chequeNumber || null,
+      lateFine: isFine ? amt : 0,
+      status: isReversed ? 'reversed' : 'active',
+      reversedAt: isReversed && p.updatedAt ? new Date(p.updatedAt).toISOString() : null,
+      reversedReason: isReversed ? (p.remarks || 'Payment failed / reversed') : null,
+      createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
+      updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString() : null,
+    };
+  });
+
+  res.status(200).json({
+    success: true,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+    data,
+  });
+});
+
+/**
+ * @desc    3. CHANGES AFTER THE FACT (refunds, concessions/waivers, cancelled vouchers)
+ * @route   GET /api/v1/erp/fee-adjustments
+ * @access  Private (ERP API Key)
+ */
+const getErpFeeAdjustments = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = parseErpPagination(req);
+  const updatedSince = parseUpdatedSinceDate(req);
+  const instId = await resolveErpInstitutionId(req);
+
+  if (instId === 'NONE') {
+    return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
+  }
+
+  const baseFilter = {};
+  if (instId) baseFilter.institution = instId;
+  if (updatedSince) baseFilter.updatedAt = { $gte: updatedSince };
+
+  // Standing StudentDiscount records are already baked into future vouchers,
+  // so only post-issue refunds (and voucher-linked adjustments) are returned here.
+  const refunds = await FeePayment.find({
+    ...baseFilter,
+    $or: [{ status: 'refunded' }, { refundAmount: { $gt: 0 } }],
+  })
+    .populate('institution', 'code')
+    .populate('bankAccount', 'bankName accountNumber')
+    .populate('collectedBy', 'name')
+    .lean();
+
+  const combined = refunds
+    .map((r) => ({
+      adjustmentId: `refund-${r._id}`,
+      type: 'refund',
+      voucherNumber: r.voucherNumber || null,
+      studentId: String(r.student || ''),
+      campusCode: r.institution?.code || '',
+      amount: Number(r.refundAmount || r.amount || 0),
+      date: (r.refundDate || r.updatedAt) ? new Date(r.refundDate || r.updatedAt).toISOString() : null,
+      mode: mapPaymentModeForErp(r.paymentMethod),
+      bankName: r.bankAccount?.bankName || r.bankName || null,
+      bankAccountNumber: r.bankAccount?.accountNumber || null,
+      bankReference: r.transactionId || r.chequeNumber || null,
+      reason: r.refundReason || r.remarks || 'Payment refunded',
+      approvedBy: r.collectedBy?.name || null,
+      status: 'active',
+      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+      updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : null,
+    }))
+    .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+
+  const total = combined.length;
+  const paged = combined.slice(skip, skip + limit);
+
+  res.status(200).json({
+    success: true,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+    data: paged,
+  });
+});
+
+/**
+ * @desc    4a. LISTS: Campuses master data
+ * @route   GET /api/v1/erp/campuses
+ */
+const getErpCampuses = asyncHandler(async (req, res) => {
+  const institutions = await Institution.find({ isActive: { $ne: false } })
+    .select('_id code name type')
+    .sort({ code: 1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    total: institutions.length,
+    data: institutions.map((i) => ({
+      campusId: String(i._id),
+      code: i.code,
+      name: i.name,
+      type: i.type,
+    })),
+  });
+});
+
+/**
+ * @desc    4b. LISTS: Fee Heads master data
+ * @route   GET /api/v1/erp/fee-heads
+ */
+const getErpFeeHeads = asyncHandler(async (req, res) => {
+  const heads = await FeeHead.find({ isActive: { $ne: false } })
+    .populate('institution', 'code name')
+    .sort({ priority: 1, name: 1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    total: heads.length,
+    data: heads.map((h) => ({
+      feeHeadId: String(h._id),
+      code: h.glAccount || String(h._id),
+      name: h.name,
+      accountType: h.accountType,
+      campusCode: h.institution?.code || null,
+    })),
+  });
+});
+
+/**
+ * @desc    4c. LISTS: Bank Accounts master data
+ * @route   GET /api/v1/erp/banks
+ */
+const getErpBanks = asyncHandler(async (req, res) => {
+  const banks = await BankAccount.find({ isActive: { $ne: false } })
+    .populate('institutions', 'code name')
+    .sort({ bankName: 1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    total: banks.length,
+    data: banks.map((b) => ({
+      bankId: String(b._id),
+      bankName: b.bankName,
+      accountNumber: b.accountNumber,
+      accountTitle: b.accountTitle,
+      branchCode: b.branchCode || null,
+      campusCodes: (b.institutions || []).map((inst) => inst.code).filter(Boolean),
+    })),
+  });
+});
+
+/**
+ * @desc    4d. LISTS: Students master data
+ * @route   GET /api/v1/erp/students
+ */
+const getErpStudents = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = parseErpPagination(req);
+  const updatedSince = parseUpdatedSinceDate(req);
+  const instId = await resolveErpInstitutionId(req);
+
+  if (instId === 'NONE') {
+    return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
+  }
+
+  const query = {};
+  if (instId) query.institution = instId;
+  if (updatedSince) query.updatedAt = { $gte: updatedSince };
+
+  const [total, students] = await Promise.all([
+    Student.countDocuments(query),
+    Student.find(query)
+      .populate('institution', 'code name')
+      .select('personalDetails.name rollNumber enrollmentNumber status institution createdAt updatedAt')
+      .sort({ updatedAt: 1, _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  const data = students.map((s) => ({
+    studentId: String(s._id),
+    name: s.personalDetails?.name || '',
+    rollNumber: s.rollNumber || '',
+    enrollmentNumber: s.enrollmentNumber || '',
+    campusCode: s.institution?.code || '',
+    status: s.status === 'enrolled' || s.status === 'active' ? 'active' : 'left',
+    rawStatus: s.status,
+    createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
+    updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : null,
+  }));
+
+  res.status(200).json({
+    success: true,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+    data,
+  });
+});
+
+/**
+ * @desc    5. OPENING BALANCE as of cut-off date
+ * @route   GET /api/v1/erp/opening-balances?asOf=YYYY-MM-DD
+ */
+const getErpOpeningBalances = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = parseErpPagination(req);
+  const instId = await resolveErpInstitutionId(req);
+
+  if (instId === 'NONE') {
+    return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
+  }
+
+  const asOfDate = req.query.asOf ? new Date(req.query.asOf) : new Date();
+  asOfDate.setHours(23, 59, 59, 999);
+
+  const query = {
+    generatedAt: { $lte: asOfDate },
+    remainingAmount: { $gt: 0 },
+    status: { $ne: 'cancelled' },
+  };
+  if (instId) query.institution = instId;
+
+  const [vouchers, advancePayments] = await Promise.all([
+    FeeVoucher.find(query)
+      .populate('institution', 'code')
+      .select('student institution voucherNumber remainingAmount')
+      .sort({ year: 1, month: 1 })
+      .lean(),
+    FeePayment.find({
+      ...(instId ? { institution: instId } : {}),
+      paymentDate: { $lte: asOfDate },
+      status: 'completed',
+      $or: [{ voucherNumber: null }, { voucherNumber: '' }],
+    })
+      .populate('institution', 'code')
+      .select('student institution amount')
+      .lean(),
+  ]);
+
+  const byStudent = new Map();
+  const ensureEntry = (sId, campusCode) => {
+    if (!byStudent.has(sId)) {
+      byStudent.set(sId, {
+        studentId: sId,
+        campusCode: campusCode || '',
+        balance: 0,
+        voucherNumbers: [],
+      });
+    }
+    return byStudent.get(sId);
+  };
+
+  vouchers.forEach((v) => {
+    const sId = String(v.student || '');
+    if (!sId) return;
+    const entry = ensureEntry(sId, v.institution?.code);
+    entry.balance += Number(v.remainingAmount || 0);
+    if (v.voucherNumber) entry.voucherNumbers.push(v.voucherNumber);
+  });
+
+  // Subtract unused advance payments (can result in negative balance = student advance)
+  advancePayments.forEach((p) => {
+    const sId = String(p.student || '');
+    if (!sId) return;
+    const entry = ensureEntry(sId, p.institution?.code);
+    entry.balance -= Number(p.amount || 0);
+  });
+
+  const allRows = Array.from(byStudent.values());
+  const total = allRows.length;
+  const paged = allRows.slice(skip, skip + limit);
+
+  res.status(200).json({
+    success: true,
+    asOf: asOfDate.toISOString().split('T')[0],
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+    data: paged,
+  });
+});
+
 module.exports = {
   getCollections,
   getCampusBreakdown,
   getDailyCollection,
   getFullSummary,
-  getCampusReceivableReport
+  getCampusReceivableReport,
+  getErpFeeVouchers,
+  getErpFeePayments,
+  getErpFeeAdjustments,
+  getErpCampuses,
+  getErpFeeHeads,
+  getErpBanks,
+  getErpStudents,
+  getErpOpeningBalances,
 };

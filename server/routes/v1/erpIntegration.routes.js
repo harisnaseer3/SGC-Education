@@ -27,4 +27,14 @@ router.get('/daily-collection', erpController.getDailyCollection);
 // Get All Campus Receivable Report (with Billing Month & Payment Date filters)
 router.get('/receivable-report', erpController.getCampusReceivableReport);
 
+// Tovus ERP Detailed Sync Endpoints (read-only, API Key protected)
+router.get('/fee-vouchers', erpController.getErpFeeVouchers);
+router.get('/fee-payments', erpController.getErpFeePayments);
+router.get('/fee-adjustments', erpController.getErpFeeAdjustments);
+router.get('/campuses', erpController.getErpCampuses);
+router.get('/fee-heads', erpController.getErpFeeHeads);
+router.get('/banks', erpController.getErpBanks);
+router.get('/students', erpController.getErpStudents);
+router.get('/opening-balances', erpController.getErpOpeningBalances);
+
 module.exports = router;
