@@ -530,61 +530,52 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
   const institutions = await Institution.find(instQuery).select('_id code name').sort({ code: 1 }).lean();
   const instIds = institutions.map((i) => i._id);
 
-  const [studentCounts, allVouchers, payments] = await Promise.all([
+  const paymentRangeObj =
+    resolvedFilterType === 'date' && (startDate || endDate)
+      ? {
+          start: startDate ? new Date(new Date(startDate).setHours(0, 0, 0, 0)) : null,
+          end: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : null,
+        }
+      : null;
+
+  const [studentCounts, ...voucherStatsList] = await Promise.all([
     Student.aggregate([
       { $match: { institution: { $in: instIds }, status: { $in: ['enrolled', 'active'] }, isActive: { $ne: false } } },
       { $group: { _id: '$institution', count: { $sum: 1 } } },
     ]),
-    buildVouchersFromStudentFees({ instId: institution && mongoose.Types.ObjectId.isValid(institution) ? institution : null }),
-    FeePayment.find({
-      institution: { $in: instIds },
-      status: 'completed',
-    })
-      .populate('student', 'isActive')
-      .select('institution student amount paymentDate createdAt')
-      .lean(),
+    ...institutions.map((inst) =>
+      dashboardController.fetchDynamicVoucherStats(
+        { institution: inst._id, 'vouchers.0': { $exists: true } },
+        null,
+        paymentRangeObj
+      )
+    ),
   ]);
 
   const studentCountMap = new Map(studentCounts.map((s) => [String(s._id), s.count]));
   const targetFeeMonth = targetMonth && targetYear ? `${targetYear}-${String(targetMonth).padStart(2, '0')}` : null;
 
-  const startDt = startDate ? new Date(startDate) : null;
-  if (startDt) startDt.setHours(0, 0, 0, 0);
-  const endDt = endDate ? new Date(endDate) : null;
-  if (endDt) endDt.setHours(23, 59, 59, 999);
-
   const campuses = institutions.map((inst, idx) => {
     const cCode = inst.code || '';
     const cIdStr = String(inst._id);
     const noOfStudents = studentCountMap.get(cIdStr) || 0;
+    const instVoucherStats = voucherStatsList[idx] || {};
 
-    const campusVouchers = allVouchers.filter((v) => {
-      if (v.campusCode !== cCode || v.status === 'cancelled') return false;
-      if (targetFeeMonth) return v.feeMonth === targetFeeMonth;
-      return true;
-    });
+    let instFinStats = instVoucherStats.allTime || {};
+    if (paymentRangeObj && instVoucherStats.rangeStats) {
+      instFinStats = instVoucherStats.rangeStats;
+    } else if (targetYear && targetMonth) {
+      instFinStats =
+        instVoucherStats.monthlyBreakdown?.find(
+          (m) => Number(m._id?.year) === targetYear && Number(m._id?.month) === targetMonth
+        ) || {};
+    }
 
-    const vouchersAmt = campusVouchers.reduce((s, v) => s + Number(v.amount || 0), 0);
-    const arrearsAmt = campusVouchers.reduce((s, v) => s + Number(v.arrears || 0), 0);
+    const totalBilled = Number(instFinStats.totalBilled || 0);
+    const arrearsAmt = Number(instFinStats.totalArrears || 0);
+    const vouchersAmt = Math.max(0, totalBilled - arrearsAmt);
     const grandTotal = vouchersAmt + arrearsAmt;
-
-    const received = payments.reduce((sum, p) => {
-      if (String(p.institution) !== cIdStr) return sum;
-      if (!p.student || p.student.isActive === false) return sum;
-      let effDate = p.paymentDate || p.createdAt;
-      if (effDate && new Date(effDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
-        effDate = p.createdAt;
-      }
-      if (!effDate) return sum;
-      const d = new Date(effDate);
-      if (resolvedFilterType === 'date') {
-        if (startDt && d < startDt) return sum;
-        if (endDt && d > endDt) return sum;
-      } else if (targetMonth && targetYear) {
-        if (d.getMonth() + 1 !== targetMonth || d.getFullYear() !== targetYear) return sum;
-      }
-      return sum + Number(p.amount || 0);
-    }, 0);
+    const received = Number(instFinStats.totalCollected || 0);
 
     return {
       sNo: idx + 1,

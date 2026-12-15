@@ -1825,5 +1825,6 @@ const getBanksStatementReport = asyncHandler(async (req, res) => {
 module.exports = {
   getDashboardStats,
   getAnalytics,
-  getBanksStatementReport
+  getBanksStatementReport,
+  fetchDynamicVoucherStats
 };
