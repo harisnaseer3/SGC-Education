@@ -484,6 +484,7 @@ const getFullSummary = asyncHandler(async (req, res) => {
 
 const dashboardController = require('./dashboard.controller');
 const FeeVoucher = require('../models/FeeVoucher');
+const ErpCancelledVoucher = require('../models/ErpCancelledVoucher');
 const FeeHead = require('../models/FeeHead');
 const BankAccount = require('../models/BankAccount');
 const StudentDiscount = require('../models/StudentDiscount');
@@ -778,6 +779,38 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
       updatedAt: entry.updatedAt ? entry.updatedAt.toISOString() : null,
     };
   });
+
+  if (!asOfDate) {
+    const cancelQuery = {};
+    if (instId) cancelQuery.institution = instId;
+    if (updatedSince) cancelQuery.updatedAt = { $gte: updatedSince };
+    const cancelledDocs = await ErpCancelledVoucher.find(cancelQuery).lean();
+    cancelledDocs.forEach((c) => {
+      if (!voucherMap.has(c.voucherId)) {
+        rows.push({
+          voucherId: c.voucherId,
+          voucherNumber: c.voucherNumber,
+          studentId: c.studentId,
+          studentName: c.studentName || '',
+          campusCode: c.campusCode || '',
+          issueDate: c.issueDate ? new Date(c.issueDate).toISOString() : null,
+          dueDate: c.dueDate ? new Date(c.dueDate).toISOString() : null,
+          feeMonth: c.feeMonth,
+          feeHeads: c.feeHeads || [],
+          discount: Number(c.discount || 0),
+          amount: Number(c.amount || 0),
+          arrears: Number(c.arrears || 0),
+          paidAmount: 0,
+          remainingAmount: 0,
+          status: 'cancelled',
+          cancelledAt: c.cancelledAt ? new Date(c.cancelledAt).toISOString() : null,
+          cancelReason: c.cancelReason || 'Voucher cancelled',
+          createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
+          updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : null,
+        });
+      }
+    });
+  }
 
   if (updatedSince) {
     rows = rows.filter((r) => r.updatedAt && new Date(r.updatedAt) >= updatedSince);

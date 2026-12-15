@@ -2273,6 +2273,74 @@ class FeeService {
         );
       });
 
+      // Snapshot cancelled voucher for external ERP sync (non-blocking)
+      if (feesWithVoucher.length > 0) {
+        try {
+          const ErpCancelledVoucher = require('../models/ErpCancelledVoucher');
+          const Institution = require('../models/Institution');
+          const FeeHead = require('../models/FeeHead');
+          const instDoc = student.institution ? await Institution.findById(student.institution).select('code').lean() : null;
+          const headIds = feesWithVoucher.map(sf => sf.feeHead).filter(Boolean);
+          const headDocs = await FeeHead.find({ _id: { $in: headIds } }).select('name glAccount').lean();
+          const headMap = new Map(headDocs.map(h => [String(h._id), h]));
+
+          let vNum = '';
+          let issueDate = null;
+          let dueDate = null;
+          let amount = 0;
+          let arrears = 0;
+          let discount = 0;
+          const feeHeads = [];
+
+          feesWithVoucher.forEach(sf => {
+            const vObj = (sf.vouchers || []).find(v => v && Number(v.month) === Number(month) && Number(v.year) === Number(year));
+            if (vObj?.voucherNumber && !vNum) vNum = vObj.voucherNumber;
+            if (vObj?.generatedAt && !issueDate) issueDate = vObj.generatedAt;
+            if ((vObj?.dueDate || sf.dueDate) && !dueDate) dueDate = vObj?.dueDate || sf.dueDate;
+            const hDoc = headMap.get(String(sf.feeHead));
+            const isArr = (hDoc?.name || '').toLowerCase() === 'arrears';
+            const fAmt = Number(sf.finalAmount || 0);
+            if (isArr) {
+              arrears += fAmt;
+            } else {
+              amount += fAmt;
+              discount += Number(sf.discountAmount || 0);
+              feeHeads.push({
+                feeHeadId: String(sf.feeHead || ''),
+                code: hDoc?.glAccount || String(sf.feeHead || ''),
+                head: hDoc?.name || 'Fee',
+                amount: fAmt,
+              });
+            }
+          });
+
+          const vId = `${actualStudentId}_${Number(year)}_${Number(month)}`;
+          await ErpCancelledVoucher.findOneAndUpdate(
+            { voucherId: vId },
+            {
+              voucherId: vId,
+              voucherNumber: vNum || `${student.rollNumber || String(actualStudentId).slice(-5)}-${year}${String(month).padStart(2, '0')}`,
+              studentId: String(actualStudentId),
+              studentName: student.personalDetails?.name || '',
+              institution: student.institution || null,
+              campusCode: instDoc?.code || '',
+              issueDate: issueDate || new Date(),
+              dueDate: dueDate || null,
+              feeMonth: `${year}-${String(month).padStart(2, '0')}`,
+              feeHeads,
+              discount,
+              amount,
+              arrears,
+              cancelledAt: new Date(),
+              cancelReason: 'Voucher deleted / cancelled',
+            },
+            { upsert: true, new: true }
+          );
+        } catch (erpErr) {
+          console.error('ErpCancelledVoucher snapshot warning:', erpErr.message);
+        }
+      }
+
       if (feesWithVoucher.length === 0) {
         continue;
       }
