@@ -565,7 +565,27 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
     });
 
     const vouchersAmt = campusVouchers.reduce((s, v) => s + Number(v.amount || 0), 0);
-    const arrearsAmt = campusVouchers.reduce((s, v) => s + Number(v.arrears || 0), 0);
+    const arrearsAmt = campusVouchers.reduce((s, v) => {
+      const snapshotAmount = Number(v.arrears || 0);
+      if (!targetFeeMonth) return s + snapshotAmount;
+
+      // Exact Finance Dashboard formula: Math.min(snapshotAmount, liveArrears)
+      const [tY, tM] = targetFeeMonth.split('-').map(Number);
+      let totalBilledPrev = 0;
+      let totalPaidPrev = 0;
+      allVouchers.forEach((other) => {
+        if (other.studentId !== v.studentId || other.status === 'cancelled') return;
+        const [oY, oM] = (other.feeMonth || '').split('-').map(Number);
+        if (oY < tY || (oY === tY && oM < tM)) {
+          totalBilledPrev += Number(other.amount || 0);
+          totalPaidPrev += Number(other.paidAmount || 0);
+        }
+      });
+      const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
+      const liveArrears = Math.max(0, outstandingPrevArrears);
+      const capped = snapshotAmount > 0 ? Math.min(snapshotAmount, liveArrears) : liveArrears;
+      return s + capped;
+    }, 0);
     const grandTotal = vouchersAmt + arrearsAmt;
 
     const received = payments.reduce((sum, p) => {
