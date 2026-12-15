@@ -717,11 +717,28 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
   const sfQuery = { 'vouchers.0': { $exists: true } };
   if (instId) sfQuery.institution = instId;
 
-  const studentFees = await StudentFee.find(sfQuery)
-    .populate('student', 'personalDetails.name rollNumber enrollmentNumber isActive')
-    .populate('institution', 'code name')
-    .populate('feeHead', 'name glAccount')
-    .lean();
+  const [studentFees, completedPayments] = await Promise.all([
+    StudentFee.find(sfQuery)
+      .populate('student', 'personalDetails.name rollNumber enrollmentNumber isActive')
+      .populate('institution', 'code name')
+      .populate('feeHead', 'name glAccount')
+      .lean(),
+    FeePayment.find({
+      ...(instId ? { institution: instId } : {}),
+      status: 'completed',
+      voucherNumber: { $exists: true, $nin: [null, ''] },
+    })
+      .select('voucherNumber studentFee amount')
+      .lean(),
+  ]);
+
+  const paymentsByVoucher = new Map();
+  completedPayments.forEach((p) => {
+    const vNo = String(p.voucherNumber || '').trim();
+    if (!vNo) return;
+    if (!paymentsByVoucher.has(vNo)) paymentsByVoucher.set(vNo, []);
+    paymentsByVoucher.get(vNo).push(p);
+  });
 
   const voucherMap = new Map();
 
@@ -759,6 +776,7 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
           activePaid: 0,
           activeItems: 0,
           totalItems: 0,
+          regularFeeIds: new Set(),
           status: 'unpaid',
           cancelledAt: null,
           cancelReason: null,
@@ -792,6 +810,7 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
         entry.amount += finalAmt;
         entry.paidAmount += paidAmt;
         entry.remainingAmount += remAmt;
+        entry.regularFeeIds.add(String(sf._id));
         if (sf.isActive !== false) {
           entry.activeBilled += finalAmt;
           entry.activePaid += paidAmt;
@@ -833,11 +852,17 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
         }
       });
       const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
-      const liveArrears = Math.max(0, Math.round((outstandingPrevArrears + Number(entry.arrearsPaid || 0)) * 100) / 100);
+      const vPayments = entry.voucherNumber ? (paymentsByVoucher.get(entry.voucherNumber) || []) : [];
+      const paidArrearsViaVoucherNumber = vPayments.reduce((sum, p) => {
+        const sfId = String(p.studentFee || '');
+        return entry.regularFeeIds.has(sfId) ? sum : sum + Number(p.amount || 0);
+      }, 0);
+      const paidArrearsOnThisVoucher = Math.max(paidArrearsViaVoucherNumber, Number(entry.arrearsPaid || 0));
+      const liveArrears = Math.max(0, Math.round((outstandingPrevArrears + paidArrearsOnThisVoucher) * 100) / 100);
       cappedArrears = cappedArrears > 0 ? Math.min(cappedArrears, liveArrears) : liveArrears;
     }
 
-    const { activeItems, totalItems, arrearsPaid, activeBilled, activePaid, ...clean } = entry;
+    const { activeItems, totalItems, arrearsPaid, activeBilled, activePaid, regularFeeIds, ...clean } = entry;
     return {
       ...clean,
       arrears: cappedArrears,
