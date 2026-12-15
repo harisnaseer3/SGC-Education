@@ -495,10 +495,9 @@ const StudentDiscount = require('../models/StudentDiscount');
  * @query   filterType ('month' | 'date'), month ('MM-YYYY' or 'YYYY-MM'), startDate ('YYYY-MM-DD'), endDate ('YYYY-MM-DD'), institution, organization
  * @access  Private (ERP API Key)
  */
-const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
+const getCampusReceivableReport = asyncHandler(async (req, res) => {
   const { filterType, month, startDate, endDate, institution, organization } = req.query;
 
-  // Normalize YYYY-MM to M-YYYY if provided
   let normalizedMonth = month;
   if (month && /^\d{4}-\d{1,2}$/.test(month)) {
     const [y, m] = month.split('-');
@@ -506,61 +505,98 @@ const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
   }
 
   const resolvedFilterType = filterType || (startDate || endDate ? 'date' : 'month');
-  const query = {};
-  if (resolvedFilterType === 'date') {
-    if (startDate) query.startDate = startDate;
-    if (endDate) query.endDate = endDate;
-  } else {
-    query.month = normalizedMonth || 'currentMonth';
-  }
-  if (institution) query.institution = institution;
-  if (organization) query.organization = organization;
-
-  const mockReq = {
-    ...req,
-    user: { role: 'super_admin' },
-    query,
-  };
-
-  let capturedPayload = null;
-  const mockRes = {
-    status() {
-      return this;
-    },
-    json(payload) {
-      capturedPayload = payload;
-      return this;
-    },
-  };
-
-  await dashboardController.getDashboardStats(mockReq, mockRes, next);
-
-  if (!capturedPayload || !capturedPayload.success) {
-    return;
+  let targetMonth = null;
+  let targetYear = null;
+  if (resolvedFilterType === 'month') {
+    const now = new Date();
+    if (!normalizedMonth || normalizedMonth === 'currentMonth') {
+      targetMonth = now.getMonth() + 1;
+      targetYear = now.getFullYear();
+    } else if (normalizedMonth === 'prevMonth') {
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      targetMonth = prev.getMonth() + 1;
+      targetYear = prev.getFullYear();
+    } else if (/^\d{1,2}-\d{4}$/.test(normalizedMonth)) {
+      const [m, y] = normalizedMonth.split('-');
+      targetMonth = parseInt(m, 10);
+      targetYear = parseInt(y, 10);
+    }
   }
 
-  const rawCampuses = capturedPayload.data?.campuses || [];
-  const campuses = rawCampuses.map((c, idx) => {
-    const noOfStudents = c.activeStudents ?? c.enrolled ?? c.totalStudents ?? 0;
-    const arrears = c.arrears ?? c.previousReceivable ?? 0;
-    const vouchers = c.vouchers !== undefined
-      ? c.vouchers
-      : Math.max(0, (c.feesGenerated || 0) - (c.previousReceivable || 0));
-    const grandTotal = c.grandTotal ?? (vouchers + arrears);
-    const received = c.received ?? c.feesCollected ?? 0;
-    const balance = grandTotal - received;
+  const instQuery = { isActive: { $ne: false } };
+  if (institution && mongoose.Types.ObjectId.isValid(institution)) instQuery._id = institution;
+  if (organization && mongoose.Types.ObjectId.isValid(organization)) instQuery.organization = organization;
+
+  const institutions = await Institution.find(instQuery).select('_id code name').sort({ code: 1 }).lean();
+  const instIds = institutions.map((i) => i._id);
+
+  const [studentCounts, allVouchers, payments] = await Promise.all([
+    Student.aggregate([
+      { $match: { institution: { $in: instIds }, status: { $in: ['enrolled', 'active'] }, isActive: { $ne: false } } },
+      { $group: { _id: '$institution', count: { $sum: 1 } } },
+    ]),
+    buildVouchersFromStudentFees({ instId: institution && mongoose.Types.ObjectId.isValid(institution) ? institution : null }),
+    FeePayment.find({
+      institution: { $in: instIds },
+      status: 'completed',
+    })
+      .populate('student', 'isActive')
+      .select('institution student amount paymentDate createdAt')
+      .lean(),
+  ]);
+
+  const studentCountMap = new Map(studentCounts.map((s) => [String(s._id), s.count]));
+  const targetFeeMonth = targetMonth && targetYear ? `${targetYear}-${String(targetMonth).padStart(2, '0')}` : null;
+
+  const startDt = startDate ? new Date(startDate) : null;
+  if (startDt) startDt.setHours(0, 0, 0, 0);
+  const endDt = endDate ? new Date(endDate) : null;
+  if (endDt) endDt.setHours(23, 59, 59, 999);
+
+  const campuses = institutions.map((inst, idx) => {
+    const cCode = inst.code || '';
+    const cIdStr = String(inst._id);
+    const noOfStudents = studentCountMap.get(cIdStr) || 0;
+
+    const campusVouchers = allVouchers.filter((v) => {
+      if (v.campusCode !== cCode || v.status === 'cancelled') return false;
+      if (targetFeeMonth) return v.feeMonth === targetFeeMonth;
+      return true;
+    });
+
+    const vouchersAmt = campusVouchers.reduce((s, v) => s + Number(v.amount || 0), 0);
+    const arrearsAmt = campusVouchers.reduce((s, v) => s + Number(v.arrears || 0), 0);
+    const grandTotal = vouchersAmt + arrearsAmt;
+
+    const received = payments.reduce((sum, p) => {
+      if (String(p.institution) !== cIdStr) return sum;
+      if (!p.student || p.student.isActive === false) return sum;
+      let effDate = p.paymentDate || p.createdAt;
+      if (effDate && new Date(effDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
+        effDate = p.createdAt;
+      }
+      if (!effDate) return sum;
+      const d = new Date(effDate);
+      if (resolvedFilterType === 'date') {
+        if (startDt && d < startDt) return sum;
+        if (endDt && d > endDt) return sum;
+      } else if (targetMonth && targetYear) {
+        if (d.getMonth() + 1 !== targetMonth || d.getFullYear() !== targetYear) return sum;
+      }
+      return sum + Number(p.amount || 0);
+    }, 0);
 
     return {
       sNo: idx + 1,
-      _id: c._id,
-      code: c.code || '',
-      name: c.name || '',
+      _id: inst._id,
+      code: cCode,
+      name: inst.name || '',
       noOfStudents,
-      vouchers,
-      arrears,
+      vouchers: vouchersAmt,
+      arrears: arrearsAmt,
       grandTotal,
       received,
-      balance,
+      balance: grandTotal - received,
     };
   });
 
@@ -581,9 +617,9 @@ const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
     success: true,
     filters: {
       filterType: resolvedFilterType,
-      month: query.month || null,
-      startDate: query.startDate || null,
-      endDate: query.endDate || null,
+      month: targetFeeMonth || normalizedMonth || null,
+      startDate: startDate || null,
+      endDate: endDate || null,
       institution: institution || null,
       organization: organization || null,
     },
