@@ -532,7 +532,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res, next) => {
     },
   };
 
-  await dashboardController.getFinanceManagerStats(mockReq, mockRes, next);
+  await dashboardController.getDashboardStats(mockReq, mockRes, next);
 
   if (!capturedPayload || !capturedPayload.success) {
     return;
@@ -628,6 +628,111 @@ const mapPaymentModeForErp = (method) => {
 };
 
 /**
+ * Helper: Build normalized voucher list from StudentFee.vouchers[] (where live vouchers are stored)
+ */
+const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null, asOfDate = null } = {}) => {
+  const sfQuery = { 'vouchers.0': { $exists: true }, isActive: { $ne: false } };
+  if (instId) sfQuery.institution = instId;
+
+  const studentFees = await StudentFee.find(sfQuery)
+    .populate('student', 'personalDetails.name rollNumber enrollmentNumber isActive')
+    .populate('institution', 'code name')
+    .populate('feeHead', 'name glAccount')
+    .lean();
+
+  const voucherMap = new Map();
+
+  studentFees.forEach((sf) => {
+    if (!sf.student || sf.student.isActive === false) return;
+    const sId = String(sf.student._id || sf.student);
+    const campusCode = sf.institution?.code || '';
+    const isArrearsHead = (sf.feeHead?.name || '').toLowerCase() === 'arrears';
+
+    (sf.vouchers || []).forEach((v) => {
+      if (!v || !v.month || !v.year) return;
+      const month = Number(v.month);
+      const year = Number(v.year);
+      const issueDate = v.generatedAt || sf.createdAt;
+      if (asOfDate && issueDate && new Date(issueDate) > asOfDate) return;
+
+      const key = `${sId}_${year}_${month}`;
+      if (!voucherMap.has(key)) {
+        voucherMap.set(key, {
+          voucherId: key,
+          voucherNumber: v.voucherNumber || `${sf.student.rollNumber || sId.slice(-5)}-${year}${String(month).padStart(2, '0')}`,
+          studentId: sId,
+          studentName: sf.student.personalDetails?.name || '',
+          campusCode,
+          issueDate: issueDate ? new Date(issueDate).toISOString() : null,
+          dueDate: (v.dueDate || sf.dueDate) ? new Date(v.dueDate || sf.dueDate).toISOString() : null,
+          feeMonth: `${year}-${String(month).padStart(2, '0')}`,
+          feeHeads: [],
+          discount: 0,
+          amount: 0,
+          arrears: 0,
+          paidAmount: 0,
+          remainingAmount: 0,
+          status: 'unpaid',
+          cancelledAt: null,
+          cancelReason: null,
+          createdAt: sf.createdAt ? new Date(sf.createdAt) : null,
+          updatedAt: sf.updatedAt ? new Date(sf.updatedAt) : null,
+        });
+      }
+
+      const entry = voucherMap.get(key);
+      if (!entry.voucherNumber && v.voucherNumber) entry.voucherNumber = v.voucherNumber;
+      const finalAmt = Number(sf.finalAmount || 0);
+      const paidAmt = Number(sf.paidAmount || 0);
+      const remAmt = Math.max(0, finalAmt - paidAmt);
+
+      if (isArrearsHead) {
+        entry.arrears += finalAmt;
+      } else {
+        entry.feeHeads.push({
+          feeHeadId: String(sf.feeHead?._id || sf.feeHead || ''),
+          code: sf.feeHead?.glAccount || String(sf.feeHead?._id || sf.feeHead || ''),
+          head: sf.feeHead?.name || 'Fee',
+          amount: finalAmt,
+        });
+        entry.discount += Number(sf.discountAmount || 0);
+        entry.amount += finalAmt;
+      }
+
+      entry.paidAmount += paidAmt;
+      entry.remainingAmount += remAmt;
+
+      if (sf.createdAt && (!entry.createdAt || new Date(sf.createdAt) < entry.createdAt)) {
+        entry.createdAt = new Date(sf.createdAt);
+      }
+      if (sf.updatedAt && (!entry.updatedAt || new Date(sf.updatedAt) > entry.updatedAt)) {
+        entry.updatedAt = new Date(sf.updatedAt);
+      }
+    });
+  });
+
+  let rows = Array.from(voucherMap.values()).map((entry) => {
+    let status = 'unpaid';
+    if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
+    else if (entry.paidAmount > 0) status = 'partial';
+
+    return {
+      ...entry,
+      status,
+      createdAt: entry.createdAt ? entry.createdAt.toISOString() : null,
+      updatedAt: entry.updatedAt ? entry.updatedAt.toISOString() : null,
+    };
+  });
+
+  if (updatedSince) {
+    rows = rows.filter((r) => r.updatedAt && new Date(r.updatedAt) >= updatedSince);
+  }
+
+  rows.sort((a, b) => new Date(a.updatedAt || 0) - new Date(b.updatedAt || 0));
+  return rows;
+};
+
+/**
  * @desc    1. FEE VOUCHERS (bills): one row per voucher
  * @route   GET /api/v1/erp/fee-vouchers
  * @access  Private (ERP API Key)
@@ -641,58 +746,9 @@ const getErpFeeVouchers = asyncHandler(async (req, res) => {
     return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
   }
 
-  const query = {};
-  if (instId) query.institution = instId;
-  if (updatedSince) query.updatedAt = { $gte: updatedSince };
-
-  const [total, vouchers] = await Promise.all([
-    FeeVoucher.countDocuments(query),
-    FeeVoucher.find(query)
-      .populate('student', 'personalDetails.name rollNumber enrollmentNumber')
-      .populate('institution', 'code name')
-      .populate('items.feeHead', 'name glAccount')
-      .sort({ updatedAt: 1, _id: 1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-  ]);
-
-  const data = vouchers.map((v) => {
-    const feeHeads = (v.items || []).map((item) => ({
-      feeHeadId: String(item.feeHead?._id || item.feeHead || ''),
-      code: item.feeHead?.glAccount || String(item.feeHead?._id || item.feeHead || ''),
-      head: item.feeHead?.name || 'Fee',
-      amount: Number(item.finalAmount || 0),
-    }));
-    const discount = (v.items || []).reduce((sum, item) => sum + Number(item.discountAmount || 0), 0);
-    const statusMap = {
-      generated: 'unpaid',
-      partial: 'partial',
-      paid: 'paid',
-      cancelled: 'cancelled',
-    };
-    const isCancelled = v.status === 'cancelled';
-
-    return {
-      voucherId: String(v._id),
-      voucherNumber: v.voucherNumber,
-      studentId: String(v.student?._id || v.student || ''),
-      studentName: v.student?.personalDetails?.name || '',
-      campusCode: v.institution?.code || '',
-      issueDate: (v.generatedAt || v.createdAt) ? new Date(v.generatedAt || v.createdAt).toISOString() : null,
-      dueDate: v.dueDate ? new Date(v.dueDate).toISOString() : null,
-      feeMonth: `${v.year}-${String(v.month).padStart(2, '0')}`,
-      feeHeads,
-      discount,
-      amount: Number(v.currentMonthAmount || 0),
-      arrears: Number(v.arrearsBroughtForward || 0),
-      status: statusMap[v.status] || 'unpaid',
-      cancelledAt: isCancelled && v.updatedAt ? new Date(v.updatedAt).toISOString() : null,
-      cancelReason: isCancelled ? (v.cancelReason || 'Voucher cancelled') : null,
-      createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
-      updatedAt: v.updatedAt ? new Date(v.updatedAt).toISOString() : null,
-    };
-  });
+  const allRows = await buildVouchersFromStudentFees({ instId, updatedSince });
+  const total = allRows.length;
+  const data = allRows.slice(skip, skip + limit).map(({ paidAmount, remainingAmount, ...rest }) => rest);
 
   res.status(200).json({
     success: true,
@@ -722,7 +778,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
   if (instId) query.institution = instId;
   if (updatedSince) query.updatedAt = { $gte: updatedSince };
 
-  const [total, payments] = await Promise.all([
+  const [total, payments, allBanks] = await Promise.all([
     FeePayment.countDocuments(query),
     FeePayment.find(query)
       .populate('institution', 'code name')
@@ -736,7 +792,45 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
       .skip(skip)
       .limit(limit)
       .lean(),
+    BankAccount.find().populate('institutions', 'code').lean(),
   ]);
+
+  const resolveBankDetails = (p, campusCode) => {
+    if (p.bankAccount?.accountNumber) {
+      return {
+        bankName: p.bankAccount.bankName || p.bankName || null,
+        bankAccountNumber: p.bankAccount.accountNumber,
+      };
+    }
+    const rawName = String(p.bankName || '').trim().toLowerCase();
+    if (!rawName) return { bankName: null, bankAccountNumber: null };
+
+    const isAllied = rawName.includes('allied') || rawName === 'abl';
+    const isMain = rawName.includes('main');
+
+    const candidates = allBanks.filter((b) => {
+      const bName = String(b.bankName || '').toLowerCase();
+      if (isAllied) return bName.includes('allied');
+      if (rawName.includes('islami')) return bName.includes('islami');
+      return bName === rawName;
+    });
+
+    let matched = null;
+    if (isMain) {
+      matched = candidates.find((b) => String(b.accountTitle || '').toLowerCase().includes('main') || String(b.bankName || '').toLowerCase().includes('main'));
+    }
+    if (!matched && campusCode) {
+      matched = candidates.find((b) => (b.institutions || []).some((inst) => inst.code === campusCode));
+    }
+    if (!matched && candidates.length > 0) {
+      matched = candidates[0];
+    }
+
+    return {
+      bankName: matched?.bankName || p.bankName || null,
+      bankAccountNumber: matched?.accountNumber || null,
+    };
+  };
 
   const data = payments.map((p) => {
     const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
@@ -747,6 +841,8 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     const hasVoucher = Boolean(p.voucherNumber);
     const allocatedAmt = isFine ? 0 : (hasVoucher ? amt : 0);
     const unallocatedAmount = !isFine && !hasVoucher ? amt : 0;
+    const campusCode = p.institution?.code || '';
+    const resolvedBank = resolveBankDetails(p, campusCode);
 
     return {
       paymentId: p.receiptNumber || String(p._id),
@@ -755,13 +851,13 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
         ? [{ voucherNumber: p.voucherNumber, amount: allocatedAmt }]
         : [],
       studentId: String(p.student || ''),
-      campusCode: p.institution?.code || '',
+      campusCode,
       amount: amt,
       unallocatedAmount,
       receivedDate: p.paymentDate ? new Date(p.paymentDate).toISOString() : null,
       mode: mapPaymentModeForErp(p.paymentMethod),
-      bankName: p.bankAccount?.bankName || p.bankName || null,
-      bankAccountNumber: p.bankAccount?.accountNumber || null,
+      bankName: resolvedBank.bankName,
+      bankAccountNumber: resolvedBank.bankAccountNumber,
       bankReference: p.transactionId || p.chequeNumber || null,
       lateFine: isFine ? amt : 0,
       status: isReversed ? 'reversed' : 'active',
@@ -979,19 +1075,8 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
   const asOfDate = req.query.asOf ? new Date(req.query.asOf) : new Date();
   asOfDate.setHours(23, 59, 59, 999);
 
-  const query = {
-    generatedAt: { $lte: asOfDate },
-    remainingAmount: { $gt: 0 },
-    status: { $ne: 'cancelled' },
-  };
-  if (instId) query.institution = instId;
-
   const [vouchers, advancePayments] = await Promise.all([
-    FeeVoucher.find(query)
-      .populate('institution', 'code')
-      .select('student institution voucherNumber remainingAmount')
-      .sort({ year: 1, month: 1 })
-      .lean(),
+    buildVouchersFromStudentFees({ instId, asOfDate }),
     FeePayment.find({
       ...(instId ? { institution: instId } : {}),
       paymentDate: { $lte: asOfDate },
@@ -1017,9 +1102,8 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
   };
 
   vouchers.forEach((v) => {
-    const sId = String(v.student || '');
-    if (!sId) return;
-    const entry = ensureEntry(sId, v.institution?.code);
+    if (v.remainingAmount <= 0) return;
+    const entry = ensureEntry(v.studentId, v.campusCode);
     entry.balance += Number(v.remainingAmount || 0);
     if (v.voucherNumber) entry.voucherNumbers.push(v.voucherNumber);
   });
