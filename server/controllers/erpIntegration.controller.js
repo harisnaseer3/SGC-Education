@@ -782,6 +782,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     FeePayment.countDocuments(query),
     FeePayment.find(query)
       .populate('institution', 'code name')
+      .populate('student', 'isActive')
       .populate('bankAccount', 'bankName accountNumber accountTitle')
       .populate({
         path: 'studentFee',
@@ -832,7 +833,9 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     };
   };
 
-  const data = payments.map((p) => {
+  const data = payments
+    .filter((p) => p.institution?.code && (!p.student || p.student.isActive !== false))
+    .map((p) => {
     const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
     const isFine = headName.includes('fine');
     const amt = Number(p.amount || 0);
@@ -1023,7 +1026,7 @@ const getErpStudents = asyncHandler(async (req, res) => {
     return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
   }
 
-  const query = {};
+  const query = { isActive: { $ne: false }, institution: { $ne: null } };
   if (instId) query.institution = instId;
   if (updatedSince) query.updatedAt = { $gte: updatedSince };
 
@@ -1038,7 +1041,9 @@ const getErpStudents = asyncHandler(async (req, res) => {
       .lean(),
   ]);
 
-  const data = students.map((s) => ({
+  const data = students
+    .filter((s) => Boolean(s.institution?.code))
+    .map((s) => ({
     studentId: String(s._id),
     name: s.personalDetails?.name || '',
     rollNumber: s.rollNumber || '',
