@@ -750,10 +750,9 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
         });
         entry.discount += Number(sf.discountAmount || 0);
         entry.amount += finalAmt;
+        entry.paidAmount += paidAmt;
+        entry.remainingAmount += remAmt;
       }
-
-      entry.paidAmount += paidAmt;
-      entry.remainingAmount += remAmt;
 
       if (sf.createdAt && (!entry.createdAt || new Date(sf.createdAt) < entry.createdAt)) {
         entry.createdAt = new Date(sf.createdAt);
@@ -765,18 +764,16 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
   });
 
   let rows = Array.from(voucherMap.values()).map((entry) => {
-    const isCancelled = entry.totalItems > 0 && entry.activeItems === 0;
     let status = 'unpaid';
-    if (isCancelled) status = 'cancelled';
-    else if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
+    if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
     else if (entry.paidAmount > 0) status = 'partial';
 
     const { activeItems, totalItems, ...clean } = entry;
     return {
       ...clean,
       status,
-      cancelledAt: isCancelled && entry.updatedAt ? entry.updatedAt.toISOString() : null,
-      cancelReason: isCancelled ? 'Voucher cancelled / deactivated' : null,
+      cancelledAt: null,
+      cancelReason: null,
       createdAt: entry.createdAt ? entry.createdAt.toISOString() : null,
       updatedAt: entry.updatedAt ? entry.updatedAt.toISOString() : null,
     };
@@ -865,9 +862,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     }
   });
 
-  const data = payments
-    .filter((p) => p.institution?.code && (!p.student || p.student.isActive !== false))
-    .map((p) => {
+  const data = payments.map((p) => {
     const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
     const isFine = headName.includes('fine');
     const amt = Number(p.amount || 0);
@@ -1075,7 +1070,7 @@ const getErpStudents = asyncHandler(async (req, res) => {
     return res.status(200).json({ success: true, page, limit, total: 0, totalPages: 0, data: [] });
   }
 
-  const query = { isActive: { $ne: false }, institution: { $ne: null } };
+  const query = {};
   if (instId) query.institution = instId;
   if (updatedSince) query.updatedAt = { $gte: updatedSince };
 
@@ -1090,9 +1085,7 @@ const getErpStudents = asyncHandler(async (req, res) => {
       .lean(),
   ]);
 
-  const data = students
-    .filter((s) => Boolean(s.institution?.code))
-    .map((s) => ({
+  const data = students.map((s) => ({
     studentId: String(s._id),
     name: s.personalDetails?.name || '',
     rollNumber: s.rollNumber || '',
