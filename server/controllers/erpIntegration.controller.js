@@ -628,10 +628,56 @@ const mapPaymentModeForErp = (method) => {
 };
 
 /**
- * Helper: Build normalized voucher list from StudentFee.vouchers[] (where live vouchers are stored)
+ * Shared helper: resolve bankName + bankAccountNumber (IBAN) even when legacy records only stored bankName
+ */
+const resolveErpBankDetails = (record, campusCode, allBanks) => {
+  if (record.bankAccount?.accountNumber) {
+    return {
+      bankName: record.bankAccount.bankName || record.bankName || null,
+      bankAccountNumber: record.bankAccount.accountNumber,
+    };
+  }
+  const rawName = String(record.bankName || '').trim().toLowerCase();
+  if (!rawName) return { bankName: null, bankAccountNumber: null };
+
+  const isAllied = rawName.includes('allied') || rawName === 'abl';
+  const isMain = rawName.includes('main');
+
+  const candidates = allBanks.filter((b) => {
+    const bName = String(b.bankName || '').toLowerCase();
+    if (isAllied) return bName.includes('allied');
+    if (rawName.includes('islami')) return bName.includes('islami');
+    return bName === rawName;
+  });
+
+  let matched = null;
+  if (isMain) {
+    matched = candidates.find(
+      (b) =>
+        String(b.accountTitle || '').toLowerCase().includes('main') ||
+        String(b.bankName || '').toLowerCase().includes('main')
+    );
+  }
+  if (!matched && campusCode) {
+    matched = candidates.find((b) =>
+      (b.institutions || []).some((inst) => inst.code === campusCode)
+    );
+  }
+  if (!matched && candidates.length > 0) {
+    matched = candidates[0];
+  }
+
+  return {
+    bankName: matched?.bankName || record.bankName || null,
+    bankAccountNumber: matched?.accountNumber || null,
+  };
+};
+
+/**
+ * Helper: Build normalized voucher list from StudentFee.vouchers[] (including inactive/cancelled)
  */
 const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null, asOfDate = null } = {}) => {
-  const sfQuery = { 'vouchers.0': { $exists: true }, isActive: { $ne: false } };
+  const sfQuery = { 'vouchers.0': { $exists: true } };
   if (instId) sfQuery.institution = instId;
 
   const studentFees = await StudentFee.find(sfQuery)
@@ -643,7 +689,7 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
   const voucherMap = new Map();
 
   studentFees.forEach((sf) => {
-    if (!sf.student || sf.student.isActive === false) return;
+    if (!sf.student) return;
     const sId = String(sf.student._id || sf.student);
     const campusCode = sf.institution?.code || '';
     const isArrearsHead = (sf.feeHead?.name || '').toLowerCase() === 'arrears';
@@ -672,6 +718,8 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
           arrears: 0,
           paidAmount: 0,
           remainingAmount: 0,
+          activeItems: 0,
+          totalItems: 0,
           status: 'unpaid',
           cancelledAt: null,
           cancelReason: null,
@@ -681,7 +729,12 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
       }
 
       const entry = voucherMap.get(key);
-      if (!entry.voucherNumber && v.voucherNumber) entry.voucherNumber = v.voucherNumber;
+      if (v.voucherNumber && (!entry.voucherNumber || !entry.voucherNumber.startsWith('VCH-'))) {
+        entry.voucherNumber = v.voucherNumber;
+      }
+      entry.totalItems += 1;
+      if (sf.isActive !== false) entry.activeItems += 1;
+
       const finalAmt = Number(sf.finalAmount || 0);
       const paidAmt = Number(sf.paidAmount || 0);
       const remAmt = Math.max(0, finalAmt - paidAmt);
@@ -712,13 +765,18 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
   });
 
   let rows = Array.from(voucherMap.values()).map((entry) => {
+    const isCancelled = entry.totalItems > 0 && entry.activeItems === 0;
     let status = 'unpaid';
-    if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
+    if (isCancelled) status = 'cancelled';
+    else if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
     else if (entry.paidAmount > 0) status = 'partial';
 
+    const { activeItems, totalItems, ...clean } = entry;
     return {
-      ...entry,
+      ...clean,
       status,
+      cancelledAt: isCancelled && entry.updatedAt ? entry.updatedAt.toISOString() : null,
+      cancelReason: isCancelled ? 'Voucher cancelled / deactivated' : null,
       createdAt: entry.createdAt ? entry.createdAt.toISOString() : null,
       updatedAt: entry.updatedAt ? entry.updatedAt.toISOString() : null,
     };
@@ -778,7 +836,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
   if (instId) query.institution = instId;
   if (updatedSince) query.updatedAt = { $gte: updatedSince };
 
-  const [total, payments, allBanks] = await Promise.all([
+  const [total, payments, allBanks, allVouchers] = await Promise.all([
     FeePayment.countDocuments(query),
     FeePayment.find(query)
       .populate('institution', 'code name')
@@ -794,44 +852,18 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
       .limit(limit)
       .lean(),
     BankAccount.find().populate('institutions', 'code').lean(),
+    buildVouchersFromStudentFees({ instId }),
   ]);
 
-  const resolveBankDetails = (p, campusCode) => {
-    if (p.bankAccount?.accountNumber) {
-      return {
-        bankName: p.bankAccount.bankName || p.bankName || null,
-        bankAccountNumber: p.bankAccount.accountNumber,
-      };
+  const voucherByExact = new Map();
+  const voucherByStudentSuffix = new Map();
+  allVouchers.forEach((v) => {
+    if (v.voucherNumber) {
+      voucherByExact.set(`${v.studentId}:${v.voucherNumber}`, v);
+      const suffix = v.voucherNumber.split('-').pop();
+      if (suffix) voucherByStudentSuffix.set(`${v.studentId}:${suffix}`, v);
     }
-    const rawName = String(p.bankName || '').trim().toLowerCase();
-    if (!rawName) return { bankName: null, bankAccountNumber: null };
-
-    const isAllied = rawName.includes('allied') || rawName === 'abl';
-    const isMain = rawName.includes('main');
-
-    const candidates = allBanks.filter((b) => {
-      const bName = String(b.bankName || '').toLowerCase();
-      if (isAllied) return bName.includes('allied');
-      if (rawName.includes('islami')) return bName.includes('islami');
-      return bName === rawName;
-    });
-
-    let matched = null;
-    if (isMain) {
-      matched = candidates.find((b) => String(b.accountTitle || '').toLowerCase().includes('main') || String(b.bankName || '').toLowerCase().includes('main'));
-    }
-    if (!matched && campusCode) {
-      matched = candidates.find((b) => (b.institutions || []).some((inst) => inst.code === campusCode));
-    }
-    if (!matched && candidates.length > 0) {
-      matched = candidates[0];
-    }
-
-    return {
-      bankName: matched?.bankName || p.bankName || null,
-      bankAccountNumber: matched?.accountNumber || null,
-    };
-  };
+  });
 
   const data = payments
     .filter((p) => p.institution?.code && (!p.student || p.student.isActive !== false))
@@ -839,21 +871,29 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
     const isFine = headName.includes('fine');
     const amt = Number(p.amount || 0);
-    // Only failed/bounced/mistaken payments are 'reversed'; real refunds stay 'active' here and appear in /fee-adjustments
     const isReversed = p.status === 'failed';
-    const hasVoucher = Boolean(p.voucherNumber);
+    const sId = String(p.student?._id || p.student || '');
+    const rawVNum = String(p.voucherNumber || '').trim();
+    const matchedVoucher = rawVNum
+      ? (voucherByExact.get(`${sId}:${rawVNum}`) || voucherByStudentSuffix.get(`${sId}:${rawVNum}`))
+      : null;
+    const resolvedVoucherNum = matchedVoucher?.voucherNumber || rawVNum;
+    const resolvedVoucherId = matchedVoucher?.voucherId || null;
+
+    const hasVoucher = Boolean(resolvedVoucherNum);
     const allocatedAmt = isFine ? 0 : (hasVoucher ? amt : 0);
     const unallocatedAmount = !isFine && !hasVoucher ? amt : 0;
     const campusCode = p.institution?.code || '';
-    const resolvedBank = resolveBankDetails(p, campusCode);
+    const resolvedBank = resolveErpBankDetails(p, campusCode, allBanks);
 
     return {
       paymentId: p.receiptNumber || String(p._id),
       internalId: String(p._id),
+      voucherId: resolvedVoucherId,
       voucherNumbers: hasVoucher
-        ? [{ voucherNumber: p.voucherNumber, amount: allocatedAmt }]
+        ? [{ voucherId: resolvedVoucherId, voucherNumber: resolvedVoucherNum, amount: allocatedAmt }]
         : [],
-      studentId: String(p.student || ''),
+      studentId: sId,
       campusCode,
       amount: amt,
       unallocatedAmount,
@@ -899,36 +939,45 @@ const getErpFeeAdjustments = asyncHandler(async (req, res) => {
   if (instId) baseFilter.institution = instId;
   if (updatedSince) baseFilter.updatedAt = { $gte: updatedSince };
 
-  // Standing StudentDiscount records are already baked into future vouchers,
-  // so only post-issue refunds (and voucher-linked adjustments) are returned here.
-  const refunds = await FeePayment.find({
-    ...baseFilter,
-    $or: [{ status: 'refunded' }, { refundAmount: { $gt: 0 } }],
-  })
-    .populate('institution', 'code')
-    .populate('bankAccount', 'bankName accountNumber')
-    .populate('collectedBy', 'name')
-    .lean();
+  const [refunds, allBanks] = await Promise.all([
+    FeePayment.find({
+      ...baseFilter,
+      $or: [{ status: 'refunded' }, { refundAmount: { $gt: 0 } }],
+    })
+      .populate('institution', 'code')
+      .populate('bankAccount', 'bankName accountNumber')
+      .populate('collectedBy', 'name')
+      .lean(),
+    BankAccount.find().populate('institutions', 'code').lean(),
+  ]);
 
   const combined = refunds
-    .map((r) => ({
-      adjustmentId: `refund-${r._id}`,
-      type: 'refund',
-      voucherNumber: r.voucherNumber || null,
-      studentId: String(r.student || ''),
-      campusCode: r.institution?.code || '',
-      amount: Number(r.refundAmount || r.amount || 0),
-      date: (r.refundDate || r.updatedAt) ? new Date(r.refundDate || r.updatedAt).toISOString() : null,
-      mode: mapPaymentModeForErp(r.paymentMethod),
-      bankName: r.bankAccount?.bankName || r.bankName || null,
-      bankAccountNumber: r.bankAccount?.accountNumber || null,
-      bankReference: r.transactionId || r.chequeNumber || null,
-      reason: r.refundReason || r.remarks || 'Payment refunded',
-      approvedBy: r.collectedBy?.name || null,
-      status: 'active',
-      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
-      updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : null,
-    }))
+    .map((r) => {
+      const campusCode = r.institution?.code || '';
+      const resolvedBank = resolveErpBankDetails(r, campusCode, allBanks);
+      const reasonText = r.refundReason || r.remarks || 'Payment refunded';
+      const isReversal = reasonText.toLowerCase().includes('manually reversed');
+
+      return {
+        adjustmentId: `refund-${r._id}`,
+        paymentId: r.receiptNumber || String(r._id),
+        type: isReversal ? 'reversal' : 'refund',
+        voucherNumber: r.voucherNumber || null,
+        studentId: String(r.student || ''),
+        campusCode,
+        amount: Number(r.refundAmount || r.amount || 0),
+        date: (r.refundDate || r.updatedAt) ? new Date(r.refundDate || r.updatedAt).toISOString() : null,
+        mode: mapPaymentModeForErp(r.paymentMethod),
+        bankName: resolvedBank.bankName,
+        bankAccountNumber: resolvedBank.bankAccountNumber,
+        bankReference: r.transactionId || r.chequeNumber || null,
+        reason: reasonText,
+        approvedBy: r.collectedBy?.name || null,
+        status: 'active',
+        createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+        updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : null,
+      };
+    })
     .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
   const total = combined.length;
