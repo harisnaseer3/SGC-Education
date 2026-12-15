@@ -862,12 +862,14 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     }
   });
 
-  const data = payments.map((p) => {
+  const data = payments
+    .filter((p) => p.institution?.code && p.student && p.student.isActive !== false)
+    .map((p) => {
     const headName = (p.studentFee?.feeHead?.name || '').toLowerCase();
     const isFine = headName.includes('fine');
     const amt = Number(p.amount || 0);
     const isReversed = p.status === 'failed';
-    const sId = String(p.student?._id || p.student || '');
+    const sId = String(p.student._id || p.student);
     const rawVNum = String(p.voucherNumber || '').trim();
     const matchedVoucher = rawVNum
       ? (voucherByExact.get(`${sId}:${rawVNum}`) || voucherByStudentSuffix.get(`${sId}:${rawVNum}`))
@@ -881,6 +883,12 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
     const campusCode = p.institution?.code || '';
     const resolvedBank = resolveErpBankDetails(p, campusCode, allBanks);
 
+    // If paymentDate has a mistyped year (< 2024) while createdAt is >= 2025, use createdAt
+    let effectiveDate = p.paymentDate || p.createdAt;
+    if (effectiveDate && new Date(effectiveDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
+      effectiveDate = p.createdAt;
+    }
+
     return {
       paymentId: p.receiptNumber || String(p._id),
       internalId: String(p._id),
@@ -892,7 +900,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
       campusCode,
       amount: amt,
       unallocatedAmount,
-      receivedDate: p.paymentDate ? new Date(p.paymentDate).toISOString() : null,
+      receivedDate: effectiveDate ? new Date(effectiveDate).toISOString() : null,
       mode: mapPaymentModeForErp(p.paymentMethod),
       bankName: resolvedBank.bankName,
       bankAccountNumber: resolvedBank.bankAccountNumber,
