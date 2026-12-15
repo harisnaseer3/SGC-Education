@@ -582,7 +582,8 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
         }
       });
       const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
-      const liveArrears = Math.max(0, outstandingPrevArrears);
+      const paidArrearsOnThisVoucher = Number(v.arrearsPaid || 0);
+      const liveArrears = Math.max(0, Math.round((outstandingPrevArrears + paidArrearsOnThisVoucher) * 100) / 100);
       const capped = snapshotAmount > 0 ? Math.min(snapshotAmount, liveArrears) : liveArrears;
       return s + capped;
     }, 0);
@@ -798,6 +799,7 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
 
       if (isArrearsHead) {
         entry.arrears += finalAmt;
+        entry.arrearsPaid = (entry.arrearsPaid || 0) + paidAmt;
       } else {
         entry.feeHeads.push({
           feeHeadId: String(sf.feeHead?._id || sf.feeHead || ''),
