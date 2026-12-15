@@ -828,8 +828,8 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
       (vouchersByStudent.get(entry.studentId) || []).forEach((other) => {
         const [oY, oM] = (other.feeMonth || '').split('-').map(Number);
         if (oY < tY || (oY === tY && oM < tM)) {
-          totalBilledPrev += Number(other.activeBilled || 0);
-          totalPaidPrev += Number(other.activePaid || 0);
+          totalBilledPrev += Number(other.amount || 0);
+          totalPaidPrev += Number(other.paidAmount || 0);
         }
       });
       const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
