@@ -577,8 +577,8 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
         if (other.studentId !== v.studentId || other.status === 'cancelled') return;
         const [oY, oM] = (other.feeMonth || '').split('-').map(Number);
         if (oY < tY || (oY === tY && oM < tM)) {
-          totalBilledPrev += Number(other.amount || 0);
-          totalPaidPrev += Number(other.paidAmount || 0);
+          totalBilledPrev += Number(other.activeBilled || 0);
+          totalPaidPrev += Number(other.activePaid || 0);
         }
       });
       const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
@@ -776,6 +776,8 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
           arrears: 0,
           paidAmount: 0,
           remainingAmount: 0,
+          activeBilled: 0,
+          activePaid: 0,
           activeItems: 0,
           totalItems: 0,
           status: 'unpaid',
@@ -811,6 +813,10 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
         entry.amount += finalAmt;
         entry.paidAmount += paidAmt;
         entry.remainingAmount += remAmt;
+        if (sf.isActive !== false) {
+          entry.activeBilled += finalAmt;
+          entry.activePaid += paidAmt;
+        }
       }
 
       if (sf.createdAt && (!entry.createdAt || new Date(sf.createdAt) < entry.createdAt)) {
@@ -843,8 +849,8 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
       (vouchersByStudent.get(entry.studentId) || []).forEach((other) => {
         const [oY, oM] = (other.feeMonth || '').split('-').map(Number);
         if (oY < tY || (oY === tY && oM < tM)) {
-          totalBilledPrev += Number(other.amount || 0);
-          totalPaidPrev += Number(other.paidAmount || 0);
+          totalBilledPrev += Number(other.activeBilled || 0);
+          totalPaidPrev += Number(other.activePaid || 0);
         }
       });
       const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
@@ -852,7 +858,7 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
       cappedArrears = cappedArrears > 0 ? Math.min(cappedArrears, liveArrears) : liveArrears;
     }
 
-    const { activeItems, totalItems, arrearsPaid, ...clean } = entry;
+    const { activeItems, totalItems, arrearsPaid, activeBilled, activePaid, ...clean } = entry;
     return {
       ...clean,
       arrears: cappedArrears,
