@@ -822,14 +822,40 @@ const buildVouchersFromStudentFees = async ({ instId = null, updatedSince = null
     });
   });
 
+  // Index all non-cancelled vouchers per student so we can compute exact liveArrears per voucher
+  const vouchersByStudent = new Map();
+  voucherMap.forEach((entry) => {
+    if (!vouchersByStudent.has(entry.studentId)) vouchersByStudent.set(entry.studentId, []);
+    vouchersByStudent.get(entry.studentId).push(entry);
+  });
+
   let rows = Array.from(voucherMap.values()).map((entry) => {
     let status = 'unpaid';
     if (entry.remainingAmount <= 0.01 && entry.paidAmount > 0) status = 'paid';
     else if (entry.paidAmount > 0) status = 'partial';
 
-    const { activeItems, totalItems, ...clean } = entry;
+    // Cap voucher arrears using exact liveArrears formula: Math.min(snapshotAmount, liveArrears)
+    let cappedArrears = Number(entry.arrears || 0);
+    if (!asOfDate && entry.feeMonth) {
+      const [tY, tM] = entry.feeMonth.split('-').map(Number);
+      let totalBilledPrev = 0;
+      let totalPaidPrev = 0;
+      (vouchersByStudent.get(entry.studentId) || []).forEach((other) => {
+        const [oY, oM] = (other.feeMonth || '').split('-').map(Number);
+        if (oY < tY || (oY === tY && oM < tM)) {
+          totalBilledPrev += Number(other.amount || 0);
+          totalPaidPrev += Number(other.paidAmount || 0);
+        }
+      });
+      const outstandingPrevArrears = Math.max(0, Math.round((totalBilledPrev - totalPaidPrev) * 100) / 100);
+      const liveArrears = Math.max(0, Math.round((outstandingPrevArrears + Number(entry.arrearsPaid || 0)) * 100) / 100);
+      cappedArrears = cappedArrears > 0 ? Math.min(cappedArrears, liveArrears) : liveArrears;
+    }
+
+    const { activeItems, totalItems, arrearsPaid, ...clean } = entry;
     return {
       ...clean,
+      arrears: cappedArrears,
       status,
       cancelledAt: null,
       cancelReason: null,
