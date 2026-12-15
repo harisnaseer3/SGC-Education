@@ -1134,11 +1134,11 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
     buildVouchersFromStudentFees({ instId, asOfDate }),
     FeePayment.find({
       ...(instId ? { institution: instId } : {}),
-      paymentDate: { $lte: asOfDate },
       status: 'completed',
     })
       .populate('institution', 'code')
-      .select('student institution amount voucherNumber')
+      .populate('student', 'isActive')
+      .select('student institution amount voucherNumber paymentDate createdAt')
       .lean(),
   ]);
 
@@ -1163,11 +1163,17 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
     if (v.voucherNumber) entry.voucherNumbers.push(v.voucherNumber);
   });
 
-  // Subtract only payments received on or before asOfDate
+  // Subtract only valid payments received on or before asOfDate (using effectiveDate)
   paymentsAsOf.forEach((p) => {
-    const sId = String(p.student || '');
-    if (!sId) return;
-    const entry = ensureEntry(sId, p.institution?.code);
+    if (!p.institution?.code || !p.student || p.student.isActive === false) return;
+    let effectiveDate = p.paymentDate || p.createdAt;
+    if (effectiveDate && new Date(effectiveDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
+      effectiveDate = p.createdAt;
+    }
+    if (!effectiveDate || new Date(effectiveDate) > asOfDate) return;
+
+    const sId = String(p.student._id || p.student);
+    const entry = ensureEntry(sId, p.institution.code);
     entry.balance -= Number(p.amount || 0);
   });
 
