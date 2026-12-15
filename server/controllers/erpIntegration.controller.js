@@ -1122,16 +1122,15 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
   const asOfDate = req.query.asOf ? new Date(req.query.asOf) : new Date();
   asOfDate.setHours(23, 59, 59, 999);
 
-  const [vouchers, advancePayments] = await Promise.all([
+  const [vouchers, paymentsAsOf] = await Promise.all([
     buildVouchersFromStudentFees({ instId, asOfDate }),
     FeePayment.find({
       ...(instId ? { institution: instId } : {}),
       paymentDate: { $lte: asOfDate },
       status: 'completed',
-      $or: [{ voucherNumber: null }, { voucherNumber: '' }],
     })
       .populate('institution', 'code')
-      .select('student institution amount')
+      .select('student institution amount voucherNumber')
       .lean(),
   ]);
 
@@ -1148,22 +1147,23 @@ const getErpOpeningBalances = asyncHandler(async (req, res) => {
     return byStudent.get(sId);
   };
 
+  // Add all vouchers issued on or before asOfDate (using their billed amount, not today's remainingAmount)
   vouchers.forEach((v) => {
-    if (v.remainingAmount <= 0) return;
+    if (!v.amount || v.amount <= 0) return;
     const entry = ensureEntry(v.studentId, v.campusCode);
-    entry.balance += Number(v.remainingAmount || 0);
+    entry.balance += Number(v.amount || 0);
     if (v.voucherNumber) entry.voucherNumbers.push(v.voucherNumber);
   });
 
-  // Subtract unused advance payments (can result in negative balance = student advance)
-  advancePayments.forEach((p) => {
+  // Subtract only payments received on or before asOfDate
+  paymentsAsOf.forEach((p) => {
     const sId = String(p.student || '');
     if (!sId) return;
     const entry = ensureEntry(sId, p.institution?.code);
     entry.balance -= Number(p.amount || 0);
   });
 
-  const allRows = Array.from(byStudent.values());
+  const allRows = Array.from(byStudent.values()).filter((r) => Math.abs(r.balance) > 0.01);
   const total = allRows.length;
   const paged = allRows.slice(skip, skip + limit);
 
