@@ -488,6 +488,7 @@ const ErpCancelledVoucher = require('../models/ErpCancelledVoucher');
 const FeeHead = require('../models/FeeHead');
 const BankAccount = require('../models/BankAccount');
 const StudentDiscount = require('../models/StudentDiscount');
+const SuspenseEntry = require('../models/SuspenseEntry');
 
 /**
  * @desc    Get All Campus Receivable Report (matches Finance Dashboard)
@@ -538,7 +539,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
         }
       : null;
 
-  const [studentCounts, periodPayments, ...voucherStatsList] = await Promise.all([
+  const [studentCounts, periodPayments, periodSuspense, ...voucherStatsList] = await Promise.all([
     Student.aggregate([
       { $match: { institution: { $in: instIds }, status: { $in: ['enrolled', 'active'] }, isActive: { $ne: false } } },
       { $group: { _id: '$institution', count: { $sum: 1 } } },
@@ -550,6 +551,12 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       .populate('student', 'isActive')
       .select('institution student amount paymentDate createdAt')
       .lean(),
+    SuspenseEntry.find({
+      institution: { $in: instIds },
+      status: 'unidentified',
+    })
+      .select('institution amount paymentDate createdAt')
+      .lean(),
     ...institutions.map((inst) =>
       dashboardController.fetchDynamicVoucherStats(
         { institution: inst._id, 'vouchers.0': { $exists: true } },
@@ -560,24 +567,36 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
   ]);
 
   const receivedInPeriodMap = new Map();
+  const suspenseInPeriodMap = new Map();
+  const matchesPeriod = (rawDate, createdAt) => {
+    let effDate = rawDate || createdAt;
+    if (effDate && new Date(effDate).getFullYear() < 2024 && createdAt && new Date(createdAt).getFullYear() >= 2025) {
+      effDate = createdAt;
+    }
+    if (!effDate) return false;
+    const d = new Date(effDate);
+    if (resolvedFilterType === 'date') {
+      if (paymentRangeObj?.start && d < paymentRangeObj.start) return false;
+      if (paymentRangeObj?.end && d > paymentRangeObj.end) return false;
+      return true;
+    }
+    if (targetMonth && targetYear) {
+      return d.getMonth() + 1 === targetMonth && d.getFullYear() === targetYear;
+    }
+    return true;
+  };
+
   periodPayments.forEach((p) => {
     if (!p.student || p.student.isActive === false) return;
-    let effDate = p.paymentDate || p.createdAt;
-    if (effDate && new Date(effDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
-      effDate = p.createdAt;
-    }
-    if (!effDate) return;
-    const d = new Date(effDate);
-
-    if (resolvedFilterType === 'date') {
-      if (paymentRangeObj?.start && d < paymentRangeObj.start) return;
-      if (paymentRangeObj?.end && d > paymentRangeObj.end) return;
-    } else if (targetMonth && targetYear) {
-      if (d.getMonth() + 1 !== targetMonth || d.getFullYear() !== targetYear) return;
-    }
-
+    if (!matchesPeriod(p.paymentDate, p.createdAt)) return;
     const cId = String(p.institution);
     receivedInPeriodMap.set(cId, (receivedInPeriodMap.get(cId) || 0) + Number(p.amount || 0));
+  });
+
+  periodSuspense.forEach((s) => {
+    if (!matchesPeriod(s.paymentDate, s.createdAt)) return;
+    const cId = String(s.institution);
+    suspenseInPeriodMap.set(cId, (suspenseInPeriodMap.get(cId) || 0) + Number(s.amount || 0));
   });
 
   const studentCountMap = new Map(studentCounts.map((s) => [String(s._id), s.count]));
@@ -604,7 +623,9 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
     const vouchersAmt = Math.max(0, totalBilled - arrearsAmt);
     const grandTotal = vouchersAmt + arrearsAmt;
     const received = Number(instFinStats.totalCollected || 0);
-    const receivedInPeriod = Number(receivedInPeriodMap.get(cIdStr) || 0);
+    const reconciledInPeriod = Number(receivedInPeriodMap.get(cIdStr) || 0);
+    const suspenseInPeriod = Number(suspenseInPeriodMap.get(cIdStr) || 0);
+    const receivedInPeriod = reconciledInPeriod + suspenseInPeriod;
 
     return {
       sNo: idx + 1,
@@ -616,6 +637,8 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       arrears: arrearsAmt,
       grandTotal,
       received,
+      reconciledInPeriod,
+      suspenseInPeriod,
       receivedInPeriod,
       balance: grandTotal - received,
     };
@@ -628,11 +651,13 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       acc.arrears += c.arrears;
       acc.grandTotal += c.grandTotal;
       acc.received += c.received;
+      acc.reconciledInPeriod += c.reconciledInPeriod;
+      acc.suspenseInPeriod += c.suspenseInPeriod;
       acc.receivedInPeriod += c.receivedInPeriod;
       acc.balance += c.balance;
       return acc;
     },
-    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, receivedInPeriod: 0, balance: 0 }
+    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, reconciledInPeriod: 0, suspenseInPeriod: 0, receivedInPeriod: 0, balance: 0 }
   );
 
   res.status(200).json({
@@ -982,7 +1007,7 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
   if (instId) query.institution = instId;
   if (updatedSince) query.updatedAt = { $gte: updatedSince };
 
-  const [total, payments, allBanks, allVouchers] = await Promise.all([
+  const [totalPayments, payments, allBanks, allVouchers, suspenseEntries] = await Promise.all([
     FeePayment.countDocuments(query),
     FeePayment.find(query)
       .populate('institution', 'code name')
@@ -999,7 +1024,16 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
       .lean(),
     BankAccount.find().populate('institutions', 'code').lean(),
     buildVouchersFromStudentFees({ instId }),
+    SuspenseEntry.find({
+      ...(instId ? { institution: instId } : {}),
+      ...(updatedSince ? { updatedAt: { $gte: updatedSince } } : {}),
+      status: 'unidentified',
+    })
+      .populate('institution', 'code name')
+      .sort({ updatedAt: 1, _id: 1 })
+      .lean(),
   ]);
+  const total = totalPayments + suspenseEntries.length;
 
   const voucherByExact = new Map();
   const voucherByStudentSuffix = new Map();
@@ -1061,6 +1095,37 @@ const getErpFeePayments = asyncHandler(async (req, res) => {
       createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
       updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString() : null,
     };
+  });
+
+  // Append unidentified SuspenseEntry records as "Suspense Entry" rows
+  suspenseEntries.forEach((s) => {
+    const campusCode = s.institution?.code || '';
+    const resolvedBank = resolveErpBankDetails(s, campusCode, allBanks);
+    const amt = Number(s.amount || 0);
+    data.push({
+      paymentId: `SUSP-${s._id}`,
+      internalId: String(s._id),
+      voucherId: null,
+      voucherNumbers: [],
+      studentId: null,
+      studentName: 'Suspense Entry',
+      isSuspense: true,
+      campusCode,
+      amount: amt,
+      unallocatedAmount: amt,
+      receivedDate: (s.paymentDate || s.createdAt) ? new Date(s.paymentDate || s.createdAt).toISOString() : null,
+      mode: mapPaymentModeForErp(s.paymentMethod),
+      bankName: resolvedBank.bankName,
+      bankAccountNumber: resolvedBank.bankAccountNumber,
+      bankReference: s.transactionId || null,
+      lateFine: 0,
+      status: 'suspense',
+      remarks: s.remarks || 'Suspense Entry',
+      reversedAt: null,
+      reversedReason: null,
+      createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
+      updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : null,
+    });
   });
 
   res.status(200).json({
