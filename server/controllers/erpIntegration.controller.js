@@ -622,9 +622,10 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
     const arrearsAmt = Number(instFinStats.totalArrears || 0);
     const vouchersAmt = Math.max(0, totalBilled - arrearsAmt);
     const grandTotal = vouchersAmt + arrearsAmt;
-    const received = Number(instFinStats.totalCollected || 0);
+    const reconciledReceived = Number(instFinStats.totalCollected || 0);
     const reconciledInPeriod = Number(receivedInPeriodMap.get(cIdStr) || 0);
     const suspenseInPeriod = Number(suspenseInPeriodMap.get(cIdStr) || 0);
+    const received = reconciledReceived + suspenseInPeriod;
     const receivedInPeriod = reconciledInPeriod + suspenseInPeriod;
 
     return {
@@ -636,6 +637,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       vouchers: vouchersAmt,
       arrears: arrearsAmt,
       grandTotal,
+      reconciledReceived,
       received,
       reconciledInPeriod,
       suspenseInPeriod,
@@ -650,6 +652,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       acc.vouchers += c.vouchers;
       acc.arrears += c.arrears;
       acc.grandTotal += c.grandTotal;
+      acc.reconciledReceived += c.reconciledReceived;
       acc.received += c.received;
       acc.reconciledInPeriod += c.reconciledInPeriod;
       acc.suspenseInPeriod += c.suspenseInPeriod;
@@ -657,7 +660,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       acc.balance += c.balance;
       return acc;
     },
-    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, reconciledInPeriod: 0, suspenseInPeriod: 0, receivedInPeriod: 0, balance: 0 }
+    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, reconciledReceived: 0, received: 0, reconciledInPeriod: 0, suspenseInPeriod: 0, receivedInPeriod: 0, balance: 0 }
   );
 
   res.status(200).json({
