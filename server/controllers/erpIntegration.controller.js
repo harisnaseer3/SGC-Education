@@ -538,11 +538,18 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
         }
       : null;
 
-  const [studentCounts, ...voucherStatsList] = await Promise.all([
+  const [studentCounts, periodPayments, ...voucherStatsList] = await Promise.all([
     Student.aggregate([
       { $match: { institution: { $in: instIds }, status: { $in: ['enrolled', 'active'] }, isActive: { $ne: false } } },
       { $group: { _id: '$institution', count: { $sum: 1 } } },
     ]),
+    FeePayment.find({
+      institution: { $in: instIds },
+      status: 'completed',
+    })
+      .populate('student', 'isActive')
+      .select('institution student amount paymentDate createdAt')
+      .lean(),
     ...institutions.map((inst) =>
       dashboardController.fetchDynamicVoucherStats(
         { institution: inst._id, 'vouchers.0': { $exists: true } },
@@ -551,6 +558,27 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       )
     ),
   ]);
+
+  const receivedInPeriodMap = new Map();
+  periodPayments.forEach((p) => {
+    if (!p.student || p.student.isActive === false) return;
+    let effDate = p.paymentDate || p.createdAt;
+    if (effDate && new Date(effDate).getFullYear() < 2024 && p.createdAt && new Date(p.createdAt).getFullYear() >= 2025) {
+      effDate = p.createdAt;
+    }
+    if (!effDate) return;
+    const d = new Date(effDate);
+
+    if (resolvedFilterType === 'date') {
+      if (paymentRangeObj?.start && d < paymentRangeObj.start) return;
+      if (paymentRangeObj?.end && d > paymentRangeObj.end) return;
+    } else if (targetMonth && targetYear) {
+      if (d.getMonth() + 1 !== targetMonth || d.getFullYear() !== targetYear) return;
+    }
+
+    const cId = String(p.institution);
+    receivedInPeriodMap.set(cId, (receivedInPeriodMap.get(cId) || 0) + Number(p.amount || 0));
+  });
 
   const studentCountMap = new Map(studentCounts.map((s) => [String(s._id), s.count]));
   const targetFeeMonth = targetMonth && targetYear ? `${targetYear}-${String(targetMonth).padStart(2, '0')}` : null;
@@ -576,6 +604,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
     const vouchersAmt = Math.max(0, totalBilled - arrearsAmt);
     const grandTotal = vouchersAmt + arrearsAmt;
     const received = Number(instFinStats.totalCollected || 0);
+    const receivedInPeriod = Number(receivedInPeriodMap.get(cIdStr) || 0);
 
     return {
       sNo: idx + 1,
@@ -587,6 +616,7 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       arrears: arrearsAmt,
       grandTotal,
       received,
+      receivedInPeriod,
       balance: grandTotal - received,
     };
   });
@@ -598,10 +628,11 @@ const getCampusReceivableReport = asyncHandler(async (req, res) => {
       acc.arrears += c.arrears;
       acc.grandTotal += c.grandTotal;
       acc.received += c.received;
+      acc.receivedInPeriod += c.receivedInPeriod;
       acc.balance += c.balance;
       return acc;
     },
-    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, balance: 0 }
+    { noOfStudents: 0, vouchers: 0, arrears: 0, grandTotal: 0, received: 0, receivedInPeriod: 0, balance: 0 }
   );
 
   res.status(200).json({
