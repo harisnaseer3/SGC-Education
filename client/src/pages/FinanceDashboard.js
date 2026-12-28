@@ -69,41 +69,41 @@ const StatCard = ({ title, value, icon, color, subtitle, trend, compact = false,
     elevation={0}
     sx={{
       cursor: onClick ? 'pointer' : 'default',
-      background: `linear-gradient(135deg, ${color}10 0%, #ffffff 100%)`,
-      border: `1px solid ${color}20`,
-      borderRadius: 3,
-      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+      bgcolor: '#ffffff',
+      border: '1px solid #e2e8f0',
+      borderTop: `3px solid ${color}`,
+      borderRadius: 2.5,
+      transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
       height: '100%',
       minHeight: 80,
       display: 'flex',
       flexDirection: 'column',
-      boxShadow: '0 4px 20px rgba(0,0,0,0.03)',
+      boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
       '&:hover': {
-        transform: onClick ? 'translateY(-6px)' : 'none',
-        boxShadow: onClick ? `0 20px 40px ${color}15` : '0 4px 20px rgba(0,0,0,0.03)',
-        border: onClick ? `1px solid ${color}40` : `1px solid ${color}20`,
+        boxShadow: '0 8px 20px rgba(15, 23, 42, 0.06)',
+        borderColor: `${color}60`,
       }
     }}
   >
     <CardContent sx={{ 
-      p: compact ? 2.5 : 3.5, 
-      '&:last-child': { pb: compact ? 2.5 : 3.5 },
+      p: compact ? 2 : 2.5, 
+      '&:last-child': { pb: compact ? 2 : 2.5 },
       flexGrow: 1,
       display: 'flex',
       flexDirection: 'column',
       justifyContent: 'center'
     }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, fontSize: '0.7rem', opacity: 0.8 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="caption" color="#64748b" sx={{ display: 'block', mb: 0.75, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, fontSize: '0.68rem' }}>
             {title}
           </Typography>
-          <Typography variant={compact ? 'subtitle1' : 'h4'} fontWeight="800" color={color} sx={{ lineHeight: 1.3, wordBreak: 'break-word', fontSize: compact ? { xs: '1rem', sm: '1.1rem', md: '1.15rem' } : undefined }}>
+          <Typography variant={compact ? 'h6' : 'h5'} fontWeight="800" color="#0f172a" sx={{ lineHeight: 1.25, wordBreak: 'break-word', fontVariantNumeric: 'tabular-nums', fontSize: compact ? { xs: '1rem', sm: '1.08rem', md: '1.15rem' } : undefined }}>
             {value}
           </Typography>
           {(subtitle || trend) && (
-            <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-              {subtitle && <Typography component="div" variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.75rem', width: '100%' }}>{subtitle}</Typography>}
+            <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              {subtitle && <Typography component="div" variant="caption" color="#64748b" sx={{ fontWeight: 500, fontSize: '0.73rem', width: '100%' }}>{subtitle}</Typography>}
               {trend && (
                 <Chip 
                   label={`+${trend}`}
@@ -111,10 +111,10 @@ const StatCard = ({ title, value, icon, color, subtitle, trend, compact = false,
                   icon={<TrendingUp sx={{ fontSize: '12px !important', color: 'inherit !important' }} />}
                   sx={{ 
                     height: 20, 
-                    fontSize: '0.7rem', 
+                    fontSize: '0.68rem', 
                     fontWeight: 700,
-                    bgcolor: 'success.main', 
-                    color: 'white',
+                    bgcolor: '#dcfce7', 
+                    color: '#15803d',
                     '& .MuiChip-icon': { ml: 0.5 }
                   }}
                 />
@@ -123,16 +123,16 @@ const StatCard = ({ title, value, icon, color, subtitle, trend, compact = false,
           )}
         </Box>
         <Box sx={{ 
-          p: compact ? 1.5 : 2, 
-          borderRadius: 3, 
-          background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
-          boxShadow: `0 8px 16px ${color}40`,
+          p: compact ? 1.1 : 1.35, 
+          borderRadius: 2, 
+          bgcolor: `${color}14`,
+          color,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0
         }}>
-          {React.cloneElement(icon, { sx: { fontSize: compact ? 28 : 36, color: '#fff' } })}
+          {React.cloneElement(icon, { sx: { fontSize: compact ? 22 : 26 } })}
         </Box>
       </Box>
     </CardContent>
@@ -964,20 +964,33 @@ const FinanceDashboard = () => {
     };
   });
 
+  const [campusChartMode, setCampusChartMode] = useState('amount');
+
   // Process data for campus comparison chart
-  const campusChartData = (dashboardData?.campusBreakdown || []).map(c => ({
-    name: c.code || c.name,
-    fullName: c.name,
-    Billed: c.feesGenerated,
-    Collected: c.feesCollected,
-    Outstanding: c.outstandingDues
-  }));
+  const campusChartData = (dashboardData?.campusBreakdown || []).map(c => {
+    const billed = Number(c.feesGenerated || 0);
+    const collected = Number(c.feesCollected || 0);
+    const outstanding = Number(c.outstandingDues || 0);
+    const collectedPct = billed > 0 ? Math.round((collected / billed) * 1000) / 10 : 0;
+    const outstandingPct = billed > 0 ? Math.round((outstanding / billed) * 1000) / 10 : 0;
+    return {
+      name: c.code || c.name,
+      fullName: c.name,
+      Billed: billed,
+      Collected: collected,
+      Outstanding: outstanding,
+      CollectedPct: collectedPct,
+      OutstandingPct: outstandingPct,
+    };
+  });
 
   // Process student active distribution chart
   const studentDistributionData = (dashboardData?.campusBreakdown || []).map(c => ({
     name: c.code || c.name,
-    value: c.activeStudents
+    fullName: c.name,
+    value: c.activeStudents || 0
   })).filter(c => c.value > 0);
+  const totalActiveStudentsChart = studentDistributionData.reduce((sum, d) => sum + d.value, 0);
 
   if (loading && !dashboardData) {
     return (
@@ -996,42 +1009,70 @@ const FinanceDashboard = () => {
       )}
 
       {/* Header and Title */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 4 }}>
-        <Box>
-          <Typography variant="h4" fontWeight="800" color="text.primary" sx={{ mb: 1 }}>
-            Financial Insights & Reports
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Analyze fee-related metrics, student distributions, and campus-wise collections.
-          </Typography>
+      <Paper
+        elevation={0}
+        className="no-print"
+        sx={{
+          p: 2.5,
+          mb: 2.5,
+          borderRadius: 3,
+          bgcolor: '#ffffff',
+          border: '1px solid #e2e8f0',
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 2,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
+          <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: '#eef2ff', color: '#4f46e5', display: 'flex' }}>
+            <Business sx={{ fontSize: 24 }} />
+          </Box>
+          <Box>
+            <Typography variant="h5" fontWeight={800} color="#0f172a" sx={{ lineHeight: 1.2 }}>
+              Financial Insights &amp; Reports
+            </Typography>
+            <Typography variant="body2" color="#64748b" sx={{ mt: 0.25 }}>
+              Multi-campus fee analytics, collections, and reconciliation
+            </Typography>
+          </Box>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap' }}>
           {user.role === 'super_admin' && (
             <Button
               variant="outlined"
+              size="small"
               startIcon={<DashboardIcon />}
               onClick={() => navigate('/dashboard')}
               sx={{
                 fontWeight: 700,
-                borderRadius: 2.5,
-                borderColor: '#667eea',
-                color: '#667eea',
+                borderRadius: 2,
+                borderColor: '#cbd5e1',
+                color: '#334155',
                 px: 2,
-                py: 0.9,
+                py: 0.75,
                 textTransform: 'none',
-                bgcolor: 'rgba(102, 126, 234, 0.05)',
-                '&:hover': {
-                  borderColor: '#5a67d8',
-                  bgcolor: 'rgba(102, 126, 234, 0.12)',
-                },
+                '&:hover': { bgcolor: '#f8fafc', borderColor: '#94a3b8' },
               }}
             >
               Main Dashboard
             </Button>
           )}
-          <Chip label="Finance Manager Dashboard" color="primary" icon={<Business />} sx={{ fontSize: '0.95rem', py: 2.5, px: 1.5, fontWeight: 'bold', borderRadius: 3 }} />
+          <Chip
+            label="Finance Manager"
+            size="small"
+            sx={{
+              bgcolor: '#eef2ff',
+              color: '#4f46e5',
+              border: '1px solid #c7d2fe',
+              fontWeight: 700,
+              px: 0.5,
+            }}
+          />
         </Box>
-      </Box>
+      </Paper>
 
       {/* Filter Section */}
       <Paper 
@@ -1224,20 +1265,20 @@ const FinanceDashboard = () => {
 
 
           {/* Charts Section */}
-          <Grid container spacing={3} sx={{ mb: 4, width: '100%' }}>
+          <Grid container spacing={2.5} sx={{ mb: 3, width: '100%' }}>
             {/* Area Chart: Fee Collection Trend */}
             <Grid item xs={12} lg={7} size={{ xs: 12, lg: 7 }} sx={{ width: '100%' }}>
-              <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #edf2f7', minHeight: 450, display: 'flex', flexDirection: 'column' }}>
-                <Box sx={{ mb: 3 }}>
-                  <Typography variant="h6" fontWeight="800">
+              <Paper elevation={0} sx={{ p: 2.5, borderRadius: 3, border: '1px solid #e2e8f0', minHeight: 300, display: 'flex', flexDirection: 'column' }}>
+                <Box sx={{ mb: 1.5 }}>
+                  <Typography variant="subtitle1" fontWeight="800" color="#0f172a">
                     Fee Collection Trend
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     Cleared collections trend over the selected period
                   </Typography>
                 </Box>
-                <Divider sx={{ mb: 3 }} />
-                <Box sx={{ flex: 1, minHeight: 300 }}>
+                <Divider sx={{ mb: 2 }} />
+                <Box sx={{ flex: 1, minHeight: 220 }}>
                   {formattedTrendData.length === 0 ? (
                     <Box sx={{ height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                       <Typography variant="body2" color="text.secondary">
@@ -1245,7 +1286,7 @@ const FinanceDashboard = () => {
                       </Typography>
                     </Box>
                   ) : (
-                    <ResponsiveContainer width="100%" height={320}>
+                    <ResponsiveContainer width="100%" height={220}>
                       <AreaChart data={formattedTrendData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                         <defs>
                           <linearGradient id="feeCollectionGrad" x1="0" y1="0" x2="0" y2="1">
@@ -1287,17 +1328,17 @@ const FinanceDashboard = () => {
 
             {/* Pie Chart: Student Distribution by Campus */}
             <Grid item xs={12} lg={5} size={{ xs: 12, lg: 5 }} sx={{ width: '100%' }}>
-              <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #edf2f7', minHeight: 450, display: 'flex', flexDirection: 'column' }}>
-                <Box sx={{ mb: 3 }}>
-                  <Typography variant="h6" fontWeight="800">
+              <Paper elevation={0} sx={{ p: 2.5, borderRadius: 3, border: '1px solid #e2e8f0', minHeight: 300, display: 'flex', flexDirection: 'column' }}>
+                <Box sx={{ mb: 1.5 }}>
+                  <Typography variant="subtitle1" fontWeight="800" color="#0f172a">
                     Student Distribution
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     Active student distribution across campuses
                   </Typography>
                 </Box>
-                <Divider sx={{ mb: 3 }} />
-                <Box sx={{ flex: 1, minHeight: 300, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                <Divider sx={{ mb: 2 }} />
+                <Box sx={{ flex: 1, minHeight: 220, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                   {studentDistributionData.length === 0 ? (
                     <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                       <Typography variant="body2" color="text.secondary">
@@ -1306,38 +1347,61 @@ const FinanceDashboard = () => {
                     </Box>
                   ) : (
                     <>
-                      <Box sx={{ height: 230 }}>
+                      <Box sx={{ height: 185, position: 'relative' }}>
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
                             <Pie
                               data={studentDistributionData}
                               cx="50%"
                               cy="50%"
-                              innerRadius={60}
-                              outerRadius={80}
-                              paddingAngle={5}
+                              innerRadius={52}
+                              outerRadius={72}
+                              paddingAngle={4}
                               dataKey="value"
                             >
                               {studentDistributionData.map((entry, index) => (
                                 <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                               ))}
                             </Pie>
-                            <Tooltip 
-                              contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
-                              formatter={(value) => [`${value} Active Students`]}
+                            <Tooltip
+                              contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}
+                              formatter={(value, _name, props) => {
+                                const pct = totalActiveStudentsChart > 0 ? ((value / totalActiveStudentsChart) * 100).toFixed(1) : '0.0';
+                                return [`${value} Students (${pct}%)`, props?.payload?.fullName || props?.payload?.name];
+                              }}
                             />
                           </PieChart>
                         </ResponsiveContainer>
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            top: '50%',
+                            left: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            textAlign: 'center',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          <Typography variant="h5" fontWeight={800} color="#0f172a" sx={{ lineHeight: 1.1 }}>
+                            {totalActiveStudentsChart.toLocaleString()}
+                          </Typography>
+                          <Typography variant="caption" color="#64748b" fontWeight={700} sx={{ fontSize: '0.68rem' }}>
+                            ACTIVE
+                          </Typography>
+                        </Box>
                       </Box>
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 2, mt: 2 }}>
-                        {studentDistributionData.map((entry, index) => (
-                          <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: CHART_COLORS[index % CHART_COLORS.length] }} />
-                            <Typography variant="caption" fontWeight="600" color="text.secondary">
-                              {entry.name} ({entry.value})
-                            </Typography>
-                          </Box>
-                        ))}
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 1.5, mt: 1.5 }}>
+                        {studentDistributionData.map((entry, index) => {
+                          const pct = totalActiveStudentsChart > 0 ? ((entry.value / totalActiveStudentsChart) * 100).toFixed(1) : '0.0';
+                          return (
+                            <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 1, py: 0.4, borderRadius: 1.5, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                              <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: CHART_COLORS[index % CHART_COLORS.length] }} />
+                              <Typography variant="caption" fontWeight={700} color="#334155">
+                                {entry.name}: {entry.value} ({pct}%)
+                              </Typography>
+                            </Box>
+                          );
+                        })}
                       </Box>
                     </>
                   )}
@@ -1347,17 +1411,55 @@ const FinanceDashboard = () => {
 
             {/* Bar Chart: Campus Comparison */}
             <Grid item xs={12} size={{ xs: 12 }} sx={{ width: '100%' }}>
-              <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #edf2f7', minHeight: 450, display: 'flex', flexDirection: 'column' }}>
-                <Box sx={{ mb: 3 }}>
-                  <Typography variant="h6" fontWeight="800">
-                    Campus-wise Financial Comparison
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Comparing fees generated, collected, and outstanding dues side-by-side
-                  </Typography>
+              <Paper elevation={0} sx={{ p: 2.5, borderRadius: 3, border: '1px solid #e2e8f0', minHeight: 300, display: 'flex', flexDirection: 'column' }}>
+                <Box sx={{ mb: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+                  <Box>
+                    <Typography variant="subtitle1" fontWeight="800" color="#0f172a">
+                      Campus-wise Financial Comparison
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Horizontal comparison of billed, collected, and outstanding dues
+                    </Typography>
+                  </Box>
+                  <Box sx={{ display: 'inline-flex', bgcolor: '#f1f5f9', p: 0.4, borderRadius: 2 }}>
+                    <Button
+                      size="small"
+                      onClick={() => setCampusChartMode('amount')}
+                      sx={{
+                        textTransform: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.75rem',
+                        borderRadius: 1.5,
+                        px: 1.5,
+                        py: 0.4,
+                        bgcolor: campusChartMode === 'amount' ? '#fff' : 'transparent',
+                        color: campusChartMode === 'amount' ? '#4f46e5' : '#64748b',
+                        boxShadow: campusChartMode === 'amount' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                      }}
+                    >
+                      Amount (PKR)
+                    </Button>
+                    <Button
+                      size="small"
+                      onClick={() => setCampusChartMode('percentage')}
+                      sx={{
+                        textTransform: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.75rem',
+                        borderRadius: 1.5,
+                        px: 1.5,
+                        py: 0.4,
+                        bgcolor: campusChartMode === 'percentage' ? '#fff' : 'transparent',
+                        color: campusChartMode === 'percentage' ? '#4f46e5' : '#64748b',
+                        boxShadow: campusChartMode === 'percentage' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                      }}
+                    >
+                      Percentage (%)
+                    </Button>
+                  </Box>
                 </Box>
-                <Divider sx={{ mb: 3 }} />
-                <Box sx={{ flex: 1, minHeight: 300 }}>
+                <Divider sx={{ mb: 2 }} />
+                <Box sx={{ flex: 1, minHeight: 220 }}>
                   {campusChartData.length === 0 ? (
                     <Box sx={{ height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                       <Typography variant="body2" color="text.secondary">
@@ -1365,30 +1467,47 @@ const FinanceDashboard = () => {
                       </Typography>
                     </Box>
                   ) : (
-                    <ResponsiveContainer width="100%" height={320}>
-                      <BarChart data={campusChartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis 
-                          dataKey="name" 
-                          axisLine={false} 
-                          tickLine={false} 
-                          style={{ fontSize: '11px', fontWeight: 600, fill: '#64748b' }} 
-                        />
-                        <YAxis 
-                          axisLine={false} 
-                          tickLine={false} 
+                    <ResponsiveContainer width="100%" height={Math.max(220, campusChartData.length * 68)}>
+                      <BarChart layout="vertical" data={campusChartData} margin={{ top: 5, right: 24, left: 10, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                        <XAxis
+                          type="number"
+                          axisLine={false}
+                          tickLine={false}
+                          domain={campusChartMode === 'percentage' ? [0, 100] : ['auto', 'auto']}
+                          tickFormatter={(value) => campusChartMode === 'percentage' ? `${value}%` : `${(value / 1000).toFixed(0)}k`}
                           style={{ fontSize: '11px', fontWeight: 500, fill: '#64748b' }}
-                          tickFormatter={(value) => `${(value / 1000).toFixed(0)}k`}
                         />
-                        <Tooltip 
-                          contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
+                        <YAxis
+                          type="category"
+                          dataKey="name"
+                          width={75}
+                          axisLine={false}
+                          tickLine={false}
+                          style={{ fontSize: '11px', fontWeight: 700, fill: '#334155' }}
+                        />
+                        <Tooltip
+                          contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}
                           labelFormatter={(label, payload) => payload?.[0]?.payload?.fullName || label}
-                          formatter={(value) => [`Rs. ${value.toLocaleString()}`]}
+                          formatter={(value, name) =>
+                            campusChartMode === 'percentage'
+                              ? [`${value}%`, name]
+                              : [`Rs. ${Number(value || 0).toLocaleString()}`, name]
+                          }
                         />
-                        <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 600, paddingTop: '10px' }} />
-                        <Bar dataKey="Billed" fill="#6366f1" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Collected" fill="#10b981" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Outstanding" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                        <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 600 }} />
+                        {campusChartMode === 'amount' ? (
+                          <>
+                            <Bar dataKey="Billed" fill="#6366f1" radius={[0, 4, 4, 0]} barSize={12} />
+                            <Bar dataKey="Collected" fill="#10b981" radius={[0, 4, 4, 0]} barSize={12} />
+                            <Bar dataKey="Outstanding" fill="#f59e0b" radius={[0, 4, 4, 0]} barSize={12} />
+                          </>
+                        ) : (
+                          <>
+                            <Bar dataKey="CollectedPct" name="Collected %" fill="#10b981" radius={[0, 4, 4, 0]} barSize={14} />
+                            <Bar dataKey="OutstandingPct" name="Outstanding %" fill="#f59e0b" radius={[0, 4, 4, 0]} barSize={14} />
+                          </>
+                        )}
                       </BarChart>
                     </ResponsiveContainer>
                   )}
@@ -1427,6 +1546,26 @@ const FinanceDashboard = () => {
             return (
               <Box sx={{ mb: 4 }}>
                 <style>{`
+                  #finance-reports-print-root table {
+                    font-variant-numeric: tabular-nums;
+                    border-collapse: collapse;
+                  }
+                  #finance-reports-print-root thead th {
+                    background-color: #f8fafc !important;
+                    color: #334155 !important;
+                    font-size: 0.78rem !important;
+                    font-weight: 800 !important;
+                    letter-spacing: 0.02em;
+                  }
+                  #finance-reports-print-root tbody tr {
+                    transition: background-color 0.15s ease;
+                  }
+                  #finance-reports-print-root tbody tr:hover {
+                    background-color: #f8fafc !important;
+                  }
+                  #finance-reports-print-root tfoot tr {
+                    background-color: #f8fafc !important;
+                  }
                   @media print {
                     html, body, #root, main {
                       height: auto !important;
@@ -1551,7 +1690,7 @@ const FinanceDashboard = () => {
                       </Box>
                       <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 3 }}>
                         <Box>
-                          <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Typography variant="subtitle1" fontWeight="800" color="#0f172a" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#8b5cf6', borderRadius: 1 }} />
                             Admission Register Report
                             <Chip 
@@ -1746,7 +1885,7 @@ const FinanceDashboard = () => {
                     >
                       <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
                         <Box>
-                          <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Typography variant="subtitle1" fontWeight="800" color="#0f172a" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#6366f1', borderRadius: 1 }} />
                             All Campus Receivable Report
                             <Chip 
@@ -2073,7 +2212,7 @@ const FinanceDashboard = () => {
                       {/* Header & Controls */}
                       <Box className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
                         <Box>
-                          <Typography variant="h6" fontWeight="800" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Typography variant="subtitle1" fontWeight="800" color="#0f172a" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 6, height: 22, bgcolor: '#0ea5e9', borderRadius: 1 }} />
                             Banks Statement Report
                               {bankReportData && (

@@ -215,41 +215,41 @@ const Dashboard = () => {
       elevation={0}
       sx={{
         cursor: onClick ? 'pointer' : 'default',
-        background: `linear-gradient(135deg, ${color}10 0%, #ffffff 100%)`,
-        border: `1px solid ${color}20`,
-        borderRadius: 3,
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        bgcolor: '#ffffff',
+        border: '1px solid #e2e8f0',
+        borderTop: `3px solid ${color}`,
+        borderRadius: 2.5,
+        transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
         height: 'auto',
         minHeight: 80,
         display: 'flex',
         flexDirection: 'column',
-        boxShadow: '0 4px 20px rgba(0,0,0,0.03)',
+        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
         '&:hover': {
-          transform: onClick ? 'translateY(-6px)' : 'none',
-          boxShadow: onClick ? `0 20px 40px ${color}15` : '0 4px 20px rgba(0,0,0,0.03)',
-          border: onClick ? `1px solid ${color}40` : `1px solid ${color}20`,
+          boxShadow: onClick ? '0 8px 20px rgba(15, 23, 42, 0.06)' : '0 1px 3px rgba(15, 23, 42, 0.04)',
+          borderColor: onClick ? `${color}60` : '#e2e8f0',
         }
       }}
     >
       <CardContent sx={{ 
-        p: compact ? 2.5 : 3.5, 
-        '&:last-child': { pb: compact ? 2.5 : 3.5 },
+        p: compact ? 2 : 2.5, 
+        '&:last-child': { pb: compact ? 2 : 2.5 },
         flexGrow: 1,
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'center'
       }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
-          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, fontSize: '0.7rem', opacity: 0.8 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="caption" color="#64748b" sx={{ display: 'block', mb: 0.75, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, fontSize: '0.68rem' }}>
               {title}
             </Typography>
-            <Typography variant={compact ? 'subtitle1' : 'h4'} fontWeight="800" color={color} sx={{ lineHeight: 1.3, wordBreak: 'break-word', fontSize: compact ? { xs: '1rem', sm: '1.1rem', md: '1.15rem' } : undefined }}>
+            <Typography variant={compact ? 'h6' : 'h5'} fontWeight="800" color="#0f172a" sx={{ lineHeight: 1.25, wordBreak: 'break-word', fontVariantNumeric: 'tabular-nums', fontSize: compact ? { xs: '1rem', sm: '1.08rem', md: '1.15rem' } : undefined }}>
               {value}
             </Typography>
             {(subtitle || trend) && (
-              <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-                {subtitle && <Typography component="div" variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.75rem', width: '100%' }}>{subtitle}</Typography>}
+              <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                {subtitle && <Typography component="div" variant="caption" color="#64748b" sx={{ fontWeight: 500, fontSize: '0.73rem', width: '100%' }}>{subtitle}</Typography>}
                 {trend && (
                   <Chip 
                     label={`+${trend}`}
@@ -257,10 +257,10 @@ const Dashboard = () => {
                     icon={<TrendingUp sx={{ fontSize: '12px !important', color: 'inherit !important' }} />}
                     sx={{ 
                       height: 20, 
-                      fontSize: '0.7rem', 
+                      fontSize: '0.68rem', 
                       fontWeight: 700,
-                      bgcolor: 'success.main', 
-                      color: 'white',
+                      bgcolor: '#dcfce7', 
+                      color: '#15803d',
                       '& .MuiChip-icon': { ml: 0.5 }
                     }}
                   />
@@ -269,16 +269,16 @@ const Dashboard = () => {
             )}
           </Box>
           <Box sx={{ 
-            p: compact ? 1.5 : 2, 
-            borderRadius: 3, 
-            background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
-            boxShadow: `0 8px 16px ${color}40`,
+            p: compact ? 1.1 : 1.35, 
+            borderRadius: 2, 
+            bgcolor: `${color}14`,
+            color,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}>
-            {React.cloneElement(icon, { sx: { fontSize: compact ? 28 : 36, color: '#fff' } })}
+            {React.cloneElement(icon, { sx: { fontSize: compact ? 22 : 26 } })}
           </Box>
         </Box>
       </CardContent>
@@ -1004,7 +1004,7 @@ const Dashboard = () => {
                           </FormControl>
                         </Stack>
                       </Box>
-                      <ResponsiveContainer width="99%" height={300}>
+                      <ResponsiveContainer width="99%" height={240}>
                         <BarChart data={voucherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                           <XAxis dataKey="name" axisLine={false} tickLine={false} style={{ fontSize: '11px', fontWeight: 500, fill: '#64748b' }} />
