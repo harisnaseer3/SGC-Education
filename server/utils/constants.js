@@ -60,7 +60,9 @@ const PERMISSIONS = {
     CREATE: 'admission:create',
     EDIT: 'admission:edit',
     APPROVE: 'admission:approve',
-    DELETE: 'admission:delete'
+    DELETE: 'admission:delete',
+    UPDATE_STATUS: 'admission:update_status',
+    REENROLL: 'admission:reenroll'
   },
   ORGANIZATIONS: {
     VIEW: 'organization:view',
@@ -163,6 +165,8 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.ADMISSIONS.EDIT,
     PERMISSIONS.ADMISSIONS.APPROVE,
     PERMISSIONS.ADMISSIONS.DELETE,
+    PERMISSIONS.ADMISSIONS.UPDATE_STATUS,
+    PERMISSIONS.ADMISSIONS.REENROLL,
     PERMISSIONS.ACADEMIC.VIEW,
     PERMISSIONS.ACADEMIC.MANAGE,
     PERMISSIONS.FEES.VIEW,

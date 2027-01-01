@@ -59,7 +59,7 @@ router.post('/', hasPermission(PERMISSIONS.ADMISSIONS.CREATE), admissionControll
 router.put('/:id', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS.EDIT), admissionController.updateAdmission);
 
 // Admin only routes (status changes, approval, rejection)
-router.put('/:id/status', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS.APPROVE), admissionController.updateAdmissionStatus);
+router.put('/:id/status', validateObjectId, hasAnyPermission(PERMISSIONS.ADMISSIONS.UPDATE_STATUS, PERMISSIONS.ADMISSIONS.REENROLL, PERMISSIONS.ADMISSIONS.APPROVE), admissionController.updateAdmissionStatus);
 router.post('/:id/approve-enroll', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS.APPROVE), admissionController.approveAndEnroll);
 router.put('/:id/reject', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS.APPROVE), admissionController.rejectAdmission);
 
@@ -67,7 +67,7 @@ router.put('/:id/reject', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS
 router.post('/bulk-soft-delete', hasPermission(PERMISSIONS.ADMISSIONS.DELETE), admissionController.bulkSoftDeleteAdmissions);
 router.post('/bulk-permanent-delete', hasPermission(PERMISSIONS.ADMISSIONS.DELETE), admissionController.bulkPermanentlyDeleteAdmissions);
 router.post('/restore', hasPermission(PERMISSIONS.ADMISSIONS.DELETE), admissionController.restoreAdmissions);
-router.post('/bulk-status-update', hasPermission(PERMISSIONS.ADMISSIONS.APPROVE), admissionController.bulkUpdateStatus);
+router.post('/bulk-status-update', hasAnyPermission(PERMISSIONS.ADMISSIONS.UPDATE_STATUS, PERMISSIONS.ADMISSIONS.REENROLL, PERMISSIONS.ADMISSIONS.APPROVE), admissionController.bulkUpdateStatus);
 
 // Individual delete
 router.delete('/:id', validateObjectId, hasPermission(PERMISSIONS.ADMISSIONS.DELETE), admissionController.deleteAdmission);

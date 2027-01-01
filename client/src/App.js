@@ -468,7 +468,20 @@ function App() {
           <Route
             path="/fee-management"
             element={
-              <ProtectedRoute permission={PERMISSIONS.FEES.VIEW}>
+              <ProtectedRoute permission={[
+                PERMISSIONS.FEES.VIEW,
+                PERMISSIONS.FEES.MANAGE,
+                PERMISSIONS.FEES.REPORT,
+                PERMISSIONS.FEES.PAGE_FEE_HEADS,
+                PERMISSIONS.FEES.PAGE_FEE_STRUCTURE,
+                PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE,
+                PERMISSIONS.FEES.PAGE_VOUCHER_GENERATION,
+                PERMISSIONS.FEES.PAGE_PRINT_VOUCHER,
+                PERMISSIONS.FEES.PAGE_FEE_DEPOSIT,
+                PERMISSIONS.FEES.PAGE_RECEIPT,
+                PERMISSIONS.FEES.PAGE_SUSPENSE,
+                PERMISSIONS.FEES.PAGE_REPORTS,
+              ]}>
                 <FeeManagement />
               </ProtectedRoute>
             }

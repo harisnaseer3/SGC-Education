@@ -396,11 +396,7 @@ class AdmissionService {
       throw new ApiError(404, 'Admission not found');
     }
 
-    // Check permissions
-    if (currentUser.role !== 'super_admin' &&
-        currentUser.role !== 'admin') {
-      throw new ApiError(403, 'Only admins can update admission status');
-    }
+    // Permission is enforced by route middleware (PERMISSIONS.ADMISSIONS.APPROVE)
 
     if (currentUser.role !== 'super_admin' &&
         admission.institution.toString() !== getInstitutionId(currentUser)) {
@@ -497,11 +493,7 @@ class AdmissionService {
       throw new ApiError(404, 'Admission not found');
     }
 
-    // Check permissions
-    if (currentUser.role !== 'super_admin' &&
-        currentUser.role !== 'admin') {
-      throw new ApiError(403, 'Only admins can approve admissions');
-    }
+    // Institution access check (route middleware already enforces PERMISSIONS.ADMISSIONS.APPROVE)
 
     if (currentUser.role !== 'super_admin' &&
         admission.institution._id.toString() !== getInstitutionId(currentUser)) {
@@ -513,9 +505,22 @@ class AdmissionService {
       throw new ApiError(400, 'Admission already enrolled');
     }
 
-    // Check if approved
+    // Prevent enrolling rejected or cancelled admissions
+    if (['rejected', 'cancelled'].includes(admission.status)) {
+      throw new ApiError(400, `Cannot enroll a ${admission.status} admission`);
+    }
+
+    // If not yet approved, approve it first as part of approveAndEnroll
     if (admission.status !== 'approved') {
-      throw new ApiError(400, 'Admission must be approved before enrollment');
+      admission.status = 'approved';
+      admission.reviewedBy = currentUser.id;
+      admission.reviewedAt = Date.now();
+      admission.statusHistory.push({
+        status: 'approved',
+        remarks: 'Approved for enrollment',
+        changedBy: currentUser.id,
+        changedAt: Date.now()
+      });
     }
 
     // Use helper to create student record
@@ -2235,10 +2240,7 @@ class AdmissionService {
       throw new ApiError(400, 'Please provide admission IDs to delete');
     }
 
-    // Check permissions
-    if (currentUser.role !== 'super_admin' && currentUser.role !== 'admin') {
-      throw new ApiError(403, 'Only admins can delete admissions');
-    }
+    // Permission is enforced by route middleware (PERMISSIONS.ADMISSIONS.DELETE)
 
     const results = {
       deletedAdmissions: 0,
@@ -2304,10 +2306,7 @@ class AdmissionService {
       throw new ApiError(400, 'Please provide admission IDs to restore');
     }
 
-    // Check permissions
-    if (currentUser.role !== 'super_admin' && currentUser.role !== 'admin') {
-      throw new ApiError(403, 'Only admins can restore admissions');
-    }
+    // Permission is enforced by route middleware (PERMISSIONS.ADMISSIONS.DELETE)
 
     const results = {
       restoredAdmissions: 0,
@@ -2378,10 +2377,7 @@ class AdmissionService {
       throw new ApiError(400, 'Please provide a status');
     }
 
-    // Check permissions
-    if (currentUser.role !== 'super_admin' && currentUser.role !== 'admin') {
-      throw new ApiError(403, 'Only admins can update admission status');
-    }
+    // Permission is enforced by route middleware (PERMISSIONS.ADMISSIONS.APPROVE)
 
     const results = {
       updatedAdmissions: 0,

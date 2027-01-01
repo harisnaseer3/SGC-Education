@@ -17,6 +17,7 @@ import {
   InputAdornment,
   CircularProgress,
   Alert,
+  Snackbar,
   FormControl,
   InputLabel,
   Select,
@@ -1367,11 +1368,16 @@ const Admissions = () => {
         </Grid>
       </Grid>
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 3, mx: 3 }} onClose={() => setError('')}>
+      <Snackbar
+        open={Boolean(error)}
+        autoHideDuration={5000}
+        onClose={() => setError('')}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Alert severity="error" variant="filled" elevation={6} onClose={() => setError('')} sx={{ width: '100%' }}>
           {error}
         </Alert>
-      )}
+      </Snackbar>
 
       <Paper sx={{ p: 4, mx: 3 }}>
         {/* Header with Quick Stats */}
@@ -2619,8 +2625,6 @@ const Admissions = () => {
               <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
                 <CircularProgress />
               </Box>
-            ) : error ? (
-              <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
             ) : (
               <>
               <TableContainer>

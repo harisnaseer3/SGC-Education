@@ -86,13 +86,25 @@ const API_URL = getApiBaseUrl();
 const FeeManagement = () => {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const isSuperAdmin = user.role === 'super_admin';
-  const { hasPermission } = usePermissions();
+  const { hasPermission, hasGranularPermission } = usePermissions();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loading, setLoading] = useState(false);
 
   // Tab name mappings
   const tabNames = ['fee-heads', 'fee-structure', 'assign-fee-structure', 'voucher-generation', 'print-voucher', 'fee-deposit', 'receipt', 'suspense', 'reports'];
+  const tabPermissionChecks = [
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_FEE_HEADS, [PERMISSIONS.FEES.MANAGE]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_FEE_STRUCTURE, [PERMISSIONS.FEES.MANAGE]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE, [PERMISSIONS.FEES.MANAGE]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_VOUCHER_GENERATION, [PERMISSIONS.FEES.MANAGE]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_PRINT_VOUCHER, [PERMISSIONS.FEES.VIEW]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_FEE_DEPOSIT, [PERMISSIONS.FEES.MANAGE]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_RECEIPT, [PERMISSIONS.FEES.VIEW]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_SUSPENSE, [PERMISSIONS.FEES.VIEW]),
+    () => hasGranularPermission(PERMISSIONS.FEES.PAGE_REPORTS, [PERMISSIONS.FEES.REPORT]),
+  ];
+  const canAccessTab = (index) => Boolean(tabPermissionChecks[index]?.());
   const miscSubTabNames = ['generate-voucher', 'student-operations'];
   const suspenseSubTabNames = ['unidentified', 'reconciled'];
 
@@ -121,7 +133,10 @@ const FeeManagement = () => {
     return 0;
   };
 
-  const [activeTab, setActiveTab] = useState(getTabFromURL());
+  const [activeTab, setActiveTab] = useState(() => {
+    const initial = getTabFromURL();
+    return canAccessTab(initial) ? initial : Math.max(0, tabNames.findIndex((_, idx) => canAccessTab(idx)));
+  });
   const [miscFeeSubTab, setMiscFeeSubTab] = useState(getSubTabFromURL(3));
   const [suspenseSubTab, setSuspenseSubTab] = useState(getSubTabFromURL(7));
 
@@ -4813,20 +4828,20 @@ const FeeManagement = () => {
               scrollButtons="auto"
               allowScrollButtonsMobile
             >
-              <Tab label="Fee Heads" sx={{ display: hasPermission(PERMISSIONS.FEES.MANAGE) ? 'flex' : 'none' }} />
-              <Tab label="Fee Structure" sx={{ display: hasPermission(PERMISSIONS.FEES.MANAGE) ? 'flex' : 'none' }} />
-              <Tab label="Assign Fee Structure" sx={{ display: hasPermission(PERMISSIONS.FEES.MANAGE) ? 'flex' : 'none' }} />
-              <Tab label="Voucher Generation" sx={{ display: hasPermission(PERMISSIONS.FEES.MANAGE) ? 'flex' : 'none' }} />
-              <Tab label="Print Voucher" sx={{ display: hasPermission(PERMISSIONS.FEES.VIEW) ? 'flex' : 'none' }} />
-              <Tab label="Fee Deposit" sx={{ display: hasPermission(PERMISSIONS.FEES.MANAGE) ? 'flex' : 'none' }} />
-              <Tab label="Receipt" sx={{ display: hasPermission(PERMISSIONS.FEES.VIEW) ? 'flex' : 'none' }} />
-              <Tab label="Suspense" sx={{ display: hasPermission(PERMISSIONS.FEES.VIEW) ? 'flex' : 'none' }} />
-              <Tab label="Reports" sx={{ display: hasPermission(PERMISSIONS.FEES.REPORT) ? 'flex' : 'none' }} />
+              <Tab label="Fee Heads" sx={{ display: canAccessTab(0) ? 'flex' : 'none' }} />
+              <Tab label="Fee Structure" sx={{ display: canAccessTab(1) ? 'flex' : 'none' }} />
+              <Tab label="Assign Fee Structure" sx={{ display: canAccessTab(2) ? 'flex' : 'none' }} />
+              <Tab label="Voucher Generation" sx={{ display: canAccessTab(3) ? 'flex' : 'none' }} />
+              <Tab label="Print Voucher" sx={{ display: canAccessTab(4) ? 'flex' : 'none' }} />
+              <Tab label="Fee Deposit" sx={{ display: canAccessTab(5) ? 'flex' : 'none' }} />
+              <Tab label="Receipt" sx={{ display: canAccessTab(6) ? 'flex' : 'none' }} />
+              <Tab label="Suspense" sx={{ display: canAccessTab(7) ? 'flex' : 'none' }} />
+              <Tab label="Reports" sx={{ display: canAccessTab(8) ? 'flex' : 'none' }} />
             </Tabs>
           </Box>
 
         {/* Tab Panel 0: Fee Heads */}
-        {activeTab === 0 && (
+        {canAccessTab(0) && activeTab === 0 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
               <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#667eea' }}>
@@ -4999,7 +5014,7 @@ const FeeManagement = () => {
         )}
 
         {/* Tab Panel 1: Fee Structure */}
-        {activeTab === 1 && (
+        {canAccessTab(1) && activeTab === 1 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 3, textTransform: 'uppercase' }}>
               FEE STRUCTURE
@@ -5138,7 +5153,7 @@ const FeeManagement = () => {
 
         {/* Tab Panel 2: Voucher Generation */}
         {/* Tab Panel 2: Assign Fee Structure */}
-        {activeTab === 2 && (
+        {canAccessTab(2) && activeTab === 2 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
               <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#667eea' }}>
@@ -5360,7 +5375,7 @@ const FeeManagement = () => {
         )}
 
         {/* Tab Panel 3: Voucher Generation */}
-        {activeTab === 3 && (
+        {canAccessTab(3) && activeTab === 3 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold' }}>
               VOUCHER GENERATION
@@ -5788,7 +5803,7 @@ const FeeManagement = () => {
 
         {/* Tab Panel 3: Print Voucher */}
         {/* Tab Panel 4: Print Voucher */}
-        {activeTab === 4 && (
+        {canAccessTab(4) && activeTab === 4 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold' }}>
               PRINT VOUCHER
@@ -6224,7 +6239,7 @@ const FeeManagement = () => {
         )}
 
         {/* Tab Panel 5: Fee Deposit */}
-        {activeTab === 5 && (
+        {canAccessTab(5) && activeTab === 5 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold' }}>
               FEE DEPOSIT
@@ -6739,7 +6754,7 @@ const FeeManagement = () => {
         )}
 
         {/* Tab Panel 6: Receipt */}
-        {activeTab === 6 && (
+        {canAccessTab(6) && activeTab === 6 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold' }}>
               RECEIPT
@@ -7575,7 +7590,7 @@ const FeeManagement = () => {
         )}
 
         {/* Tab Panel 7: Suspense */}
-        {activeTab === 7 && (
+        {canAccessTab(7) && activeTab === 7 && (
           <Box sx={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
@@ -7805,7 +7820,7 @@ const FeeManagement = () => {
           </Box>
         )}
 
-        {activeTab === 8 && (
+        {canAccessTab(8) && activeTab === 8 && (
           <ReportsTab />
         )}
 

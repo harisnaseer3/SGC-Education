@@ -12,6 +12,7 @@ import {
   Select,
   MenuItem,
   Alert,
+  Snackbar,
   CircularProgress,
   Checkbox,
   FormControlLabel,
@@ -995,17 +996,27 @@ const AdmissionForm = () => {
           }}
         >
 
-          {error && (
-            <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
-              {error}
-            </Alert>
-          )}
+      <Snackbar
+        open={Boolean(error)}
+        autoHideDuration={5000}
+        onClose={() => setError('')}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Alert severity="error" variant="filled" elevation={6} onClose={() => setError('')} sx={{ width: '100%' }}>
+          {error}
+        </Alert>
+      </Snackbar>
 
-          {success && (
-            <Alert severity="success" sx={{ mb: 3 }}>
-              {success}
-            </Alert>
-          )}
+      <Snackbar
+        open={Boolean(success)}
+        autoHideDuration={3500}
+        onClose={() => setSuccess('')}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Alert severity="success" variant="filled" elevation={6} onClose={() => setSuccess('')} sx={{ width: '100%' }}>
+          {success}
+        </Alert>
+      </Snackbar>
 
           {/* Print-Only Centered Institution Title Header */}
           <Box 
