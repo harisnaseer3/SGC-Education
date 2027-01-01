@@ -896,7 +896,14 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     req.financeInstitutions = institutions; // Save for breakdown
   }
   else {
-    throw new ApiError(403, 'Access denied. Admin access required.');
+    const institutionId = getInstitutionId(req.user);
+    if (!institutionId) {
+      throw new ApiError(403, 'Access denied. Your account is not associated with any institution.');
+    }
+    institutionQuery = { _id: institutionId };
+    const objectId = new mongoose.Types.ObjectId(institutionId);
+    referenceQuery = { institution: objectId };
+    userQuery = { institution: institutionId };
   }
 
   const classId = req.query.class;
@@ -1183,7 +1190,14 @@ const getAnalytics = asyncHandler(async (req, res) => {
     studentMatch.institution = { $in: institutionIds };
   }
   else {
-    throw new ApiError(403, 'Access denied. Admin access required.');
+    const id = getInstitutionId(req.user);
+    if (!id) throw new ApiError(403, 'Access denied. Your account is not associated with any institution.');
+    const oid = new mongoose.Types.ObjectId(id);
+    institutionGrowthMatch._id = oid;
+    userMatch.institution = oid;
+    groupMatch.institution = oid;
+    classDistributionMatch.institution = oid;
+    studentMatch.institution = oid;
   }
 
   // Get daily growth trends

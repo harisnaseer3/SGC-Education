@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const feeHeadController = require('../../controllers/feeHead.controller');
 const { authenticate } = require('../../middleware/auth.middleware');
-const { hasPermission } = require('../../middleware/rbac.middleware');
+const { hasAnyPermission } = require('../../middleware/rbac.middleware');
 const { PERMISSIONS } = require('../../utils/constants');
 
 /**
@@ -14,14 +14,14 @@ const { PERMISSIONS } = require('../../utils/constants');
 router.use(authenticate);
 
 // Routes accessible by users with fee view permission
-router.get('/', hasPermission(PERMISSIONS.FEES.VIEW), feeHeadController.getFeeHeads);
-router.get('/priorities/available', hasPermission(PERMISSIONS.FEES.VIEW), feeHeadController.getAvailablePriorities);
-router.get('/:id', hasPermission(PERMISSIONS.FEES.VIEW), feeHeadController.getFeeHeadById);
+router.get('/', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS, PERMISSIONS.FEES.PAGE_FEE_STRUCTURE, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeHeadController.getFeeHeads);
+router.get('/priorities/available', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.getAvailablePriorities);
+router.get('/:id', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.getFeeHeadById);
 
 // Admin/finance manager routes - requiring fee manage permission
-router.post('/', hasPermission(PERMISSIONS.FEES.MANAGE), feeHeadController.createFeeHead);
-router.put('/:id', hasPermission(PERMISSIONS.FEES.MANAGE), feeHeadController.updateFeeHead);
-router.put('/:id/reactivate', hasPermission(PERMISSIONS.FEES.MANAGE), feeHeadController.reactivateFeeHead);
-router.delete('/:id', hasPermission(PERMISSIONS.FEES.MANAGE), feeHeadController.deleteFeeHead);
+router.post('/', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.createFeeHead);
+router.put('/:id', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.updateFeeHead);
+router.put('/:id/reactivate', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.reactivateFeeHead);
+router.delete('/:id', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeHeadController.deleteFeeHead);
 
 module.exports = router;
