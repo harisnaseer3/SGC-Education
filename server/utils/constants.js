@@ -85,7 +85,16 @@ const PERMISSIONS = {
     VIEW_VOUCHER: 'fee:view_voucher',
     EDIT_VOUCHER: 'fee:edit_voucher',
     DELETE_VOUCHER: 'fee:delete_voucher',
-    UPDATE_VOUCHER_DATES: 'fee:update_voucher_dates'
+    UPDATE_VOUCHER_DATES: 'fee:update_voucher_dates',
+    PAGE_FEE_HEADS: 'fee:page_fee_heads',
+    PAGE_FEE_STRUCTURE: 'fee:page_fee_structure',
+    PAGE_ASSIGN_FEE_STRUCTURE: 'fee:page_assign_fee_structure',
+    PAGE_VOUCHER_GENERATION: 'fee:page_voucher_generation',
+    PAGE_PRINT_VOUCHER: 'fee:page_print_voucher',
+    PAGE_FEE_DEPOSIT: 'fee:page_fee_deposit',
+    PAGE_RECEIPT: 'fee:page_receipt',
+    PAGE_SUSPENSE: 'fee:page_suspense',
+    PAGE_REPORTS: 'fee:page_reports'
   },
   SYSTEM: {
     MANAGE: 'system:manage'

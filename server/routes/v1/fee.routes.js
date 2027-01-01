@@ -37,25 +37,25 @@ const upload = multer({
 router.use(authenticate);
 
 // Fee structure routes
-router.get('/structures/matrix', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getFeeStructureMatrix);
-router.get('/structures/class/:classId', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getFeeStructureByClass);
-router.post('/structures/bulk-save', hasAnyPermission(PERMISSIONS.FEES.MANAGE), feeController.bulkSaveFeeStructure);
-router.post('/bulk-update', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER), feeController.bulkUpdateStudentFees);
+router.get('/structures/matrix', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_STRUCTURE, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE, PERMISSIONS.FEES.PAGE_FEE_HEADS), feeController.getFeeStructureMatrix);
+router.get('/structures/class/:classId', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_STRUCTURE, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.getFeeStructureByClass);
+router.post('/structures/bulk-save', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_FEE_STRUCTURE), feeController.bulkSaveFeeStructure);
+router.post('/bulk-update', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.bulkUpdateStudentFees);
 
 // Student fee assignment routes
-router.get('/students/without-fee-structure', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getStudentsWithoutFeeStructure);
-router.post('/assign-structure', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER), feeController.assignFeeStructure);
-router.put('/update-structure', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER), feeController.updateFeeStructure);
-router.get('/student-fees', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.VIEW_VOUCHER, PERMISSIONS.FEES.PRINT_VOUCHER), feeController.getStudentFees);
-router.get('/student-ledger/:studentId', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.VIEW_VOUCHER, PERMISSIONS.FEES.PRINT_VOUCHER), feeController.getStudentLedger);
-router.post('/generate-vouchers', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.GENERATE_VOUCHER), feeController.generateVouchers);
+router.get('/students/without-fee-structure', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.getStudentsWithoutFeeStructure);
+router.post('/assign-structure', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.assignFeeStructure);
+router.put('/update-structure', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.EDIT_VOUCHER, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.updateFeeStructure);
+router.get('/student-fees', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.VIEW_VOUCHER, PERMISSIONS.FEES.PRINT_VOUCHER, PERMISSIONS.FEES.PAGE_PRINT_VOUCHER, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT, PERMISSIONS.FEES.PAGE_RECEIPT, PERMISSIONS.FEES.PAGE_REPORTS, PERMISSIONS.FEES.PAGE_VOUCHER_GENERATION, PERMISSIONS.FEES.PAGE_ASSIGN_FEE_STRUCTURE), feeController.getStudentFees);
+router.get('/student-ledger/:studentId', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.VIEW_VOUCHER, PERMISSIONS.FEES.PRINT_VOUCHER, PERMISSIONS.FEES.PAGE_PRINT_VOUCHER, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT, PERMISSIONS.FEES.PAGE_RECEIPT, PERMISSIONS.FEES.PAGE_REPORTS), feeController.getStudentLedger);
+router.post('/generate-vouchers', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.GENERATE_VOUCHER, PERMISSIONS.FEES.PAGE_VOUCHER_GENERATION), feeController.generateVouchers);
 
 // Payment routes
-router.get('/check-transaction', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER), feeController.checkTransactionId);
-router.get('/check-transaction/:transactionId', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER), feeController.checkTransactionId);
-router.post('/record-payment', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER), feeController.recordPayment);
-router.get('/outstanding-balances', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getOutstandingBalances);
-router.get('/payments', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getPayments);
+router.get('/check-transaction', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT), feeController.checkTransactionId);
+router.get('/check-transaction/:transactionId', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT), feeController.checkTransactionId);
+router.post('/record-payment', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.SUBMIT_VOUCHER, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT), feeController.recordPayment);
+router.get('/outstanding-balances', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_REPORTS, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT), feeController.getOutstandingBalances);
+router.get('/payments', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_RECEIPT, PERMISSIONS.FEES.PAGE_REPORTS, PERMISSIONS.FEES.PAGE_FEE_DEPOSIT), feeController.getPayments);
 router.delete('/payments/bulk', hasAnyPermission(PERMISSIONS.FEES.DELETE, PERMISSIONS.FEES.DELETE_VOUCHER), feeController.bulkReversePayments);
 router.delete('/payments/:paymentId', hasAnyPermission(PERMISSIONS.FEES.DELETE, PERMISSIONS.FEES.DELETE_VOUCHER), feeController.reversePayment);
 
@@ -64,15 +64,15 @@ router.delete('/vouchers', hasAnyPermission(PERMISSIONS.FEES.DELETE, PERMISSIONS
 router.put('/vouchers/dates', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.UPDATE_VOUCHER_DATES), feeController.updateVoucherDates);
 
 // Suspense management routes
-router.get('/suspense', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getSuspenseEntries);
-router.post('/suspense', hasAnyPermission(PERMISSIONS.FEES.MANAGE), feeController.recordSuspenseEntry);
-router.post('/suspense/reconcile', hasAnyPermission(PERMISSIONS.FEES.MANAGE), feeController.reconcileSuspenseEntry);
+router.get('/suspense', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_SUSPENSE), feeController.getSuspenseEntries);
+router.post('/suspense', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_SUSPENSE), feeController.recordSuspenseEntry);
+router.post('/suspense/reconcile', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_SUSPENSE), feeController.reconcileSuspenseEntry);
 router.delete('/suspense/:id', hasAnyPermission(PERMISSIONS.FEES.DELETE, PERMISSIONS.FEES.DELETE_VOUCHER), feeController.deleteSuspenseEntry);
 
 // Monthly Reconciliation routes
-router.get('/monthly-reconciliations', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE), feeController.getMonthlyReconciliations);
-router.post('/monthly-reconciliations', hasAnyPermission(PERMISSIONS.FEES.MANAGE), feeController.saveMonthlyReconciliation);
-router.post('/monthly-reconciliations/:monthKey/attachment', hasAnyPermission(PERMISSIONS.FEES.MANAGE), upload.single('attachment'), feeController.uploadReconciliationAttachment);
-router.delete('/monthly-reconciliations/:monthKey/attachment', hasAnyPermission(PERMISSIONS.FEES.MANAGE), feeController.removeReconciliationAttachment);
+router.get('/monthly-reconciliations', hasAnyPermission(PERMISSIONS.FEES.VIEW, PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_REPORTS), feeController.getMonthlyReconciliations);
+router.post('/monthly-reconciliations', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_REPORTS), feeController.saveMonthlyReconciliation);
+router.post('/monthly-reconciliations/:monthKey/attachment', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_REPORTS), upload.single('attachment'), feeController.uploadReconciliationAttachment);
+router.delete('/monthly-reconciliations/:monthKey/attachment', hasAnyPermission(PERMISSIONS.FEES.MANAGE, PERMISSIONS.FEES.PAGE_REPORTS), feeController.removeReconciliationAttachment);
 
 module.exports = router;
