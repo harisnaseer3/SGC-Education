@@ -754,9 +754,14 @@ const Dashboard = () => {
               {activeVoucherData && (
                 <Box sx={{ mb: 4, width: '100%' }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-                    <Typography variant="h5" fontWeight="bold">
-                      Financial & Voucher Overview
-                    </Typography>
+                    <Box>
+                      <Typography variant="subtitle1" fontWeight={800} color="#0f172a">
+                        Financial &amp; Voucher Overview
+                      </Typography>
+                      <Typography variant="caption" color="#64748b">
+                        Billing, collections, and outstanding voucher summary
+                      </Typography>
+                    </Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                       <Typography variant="button" color="text.secondary" fontWeight="bold">
                         BILLING MONTH
@@ -896,9 +901,14 @@ const Dashboard = () => {
                   ))}
                   </Box>
 
-                  <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 2, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1 }}>
-                    Voucher Overview
-                  </Typography>
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle1" fontWeight={800} color="#0f172a">
+                      Voucher Overview
+                    </Typography>
+                    <Typography variant="caption" color="#64748b">
+                      Breakdown of generated, paid, unpaid, and partial vouchers
+                    </Typography>
+                  </Box>
 
                   {/* Voucher KPI Cards */}
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 3, width: '100%', mb: 3 }}>

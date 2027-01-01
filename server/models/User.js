@@ -22,8 +22,9 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'organization_admin', 'admission_officer', 'finance_manager', 'teacher', 'staff', 'student', 'parent'],
-    required: true
+    required: true,
+    trim: true,
+    lowercase: true
   },
   institution: {
     type: mongoose.Schema.Types.ObjectId,
